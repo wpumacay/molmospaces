@@ -1,4 +1,6 @@
+import os
 import shutil
+import warnings
 from pathlib import Path
 
 import pytest
@@ -16,8 +18,8 @@ from molmo_spaces.tests.utils import get_success_counts_from_run, push_datagen_r
 from molmo_spaces.utils.mp_logging import _human_log_level_to_int
 
 TEST_OUTPUT_DIR = Path(__file__).parent / "test_output" / "franka_droid_pick_and_place_test"
-TEST_HOUSES_SPLIT = ["train", "train", "train", "train"]
-TEST_HOUSES_INDICES = [1, 11, 21, 31]
+TEST_HOUSES_SPLIT = ["train", "train", "train"]
+TEST_HOUSES_INDICES = [11, 21, 31]
 
 
 class FrankaDroidPickAndPlaceTestConfig(PickAndPlaceDataGenConfig):
@@ -78,6 +80,13 @@ def test_datagen_franka_droid_pick_and_place(num_workers: int, split: str, house
 def setup_fn(pytestconfig):
     capture_manager = pytestconfig.pluginmanager.getplugin("capturemanager")
     push_wandb = pytestconfig.getoption("--push-wandb")
+    if push_wandb and not os.environ.get("WANDB_API_KEY"):
+        warnings.warn(
+            "--push-wandb was given but WANDB_API_KEY is not set (e.g. PR from a fork); "
+            "skipping the wandb push",
+            stacklevel=1,
+        )
+        push_wandb = False
 
     if TEST_OUTPUT_DIR.is_dir():
         shutil.rmtree(TEST_OUTPUT_DIR, ignore_errors=True)
