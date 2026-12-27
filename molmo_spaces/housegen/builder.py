@@ -12,9 +12,12 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from types import NotImplementedType
 from typing import Any, TypedDict
 
-import bpy
+# TODO(wilbert): bpy seems to have jumped directly to py313 T_T, so will just look for an
+# alternative to their texture unwrapping functionality, which is the only stuff we use it for
+# import bpy
 import msgpack
 import mujoco as mj
 import numpy as np
@@ -551,7 +554,7 @@ class MlSpacesSceneBuilder:
                             bodies_to_delete[root_i.name] = root_i
 
             for body_handle in bodies_to_delete.values():
-                if body_handle is None:
+                if body_handle:
                     continue
                 self.spec.delete(body_handle)
 
@@ -1000,7 +1003,6 @@ class MlSpacesSceneBuilder:
 
         self._counts[hash_of_type] += 1
 
-        lemma = ""
         if obj_type in THOR_TYPE_TO_LEMMA:
             lemma = THOR_TYPE_TO_LEMMA[obj_type].replace("_", "")
         else:
@@ -1048,8 +1050,8 @@ class MlSpacesSceneBuilder:
         for joint in model_spec.joints:
             assert isinstance(joint, mj.MjsJoint)
             if joint.type == mj.mjtJoint.mjJNT_FREE:
-                joint.stiffness = 0.0
-                joint.damping = self.cfg.param_freejoint_damping
+                joint.stiffness[0] = 0.0
+                joint.damping[0] = self.cfg.param_freejoint_damping
                 joint.frictionloss = self.cfg.param_freejoint_frictionloss
                 joint.armature = 0.0
                 break
@@ -1114,6 +1116,7 @@ class MlSpacesSceneBuilder:
                 if joint_spec.type == mj.mjtJoint.mjJNT_HINGE:
                     before_rot = R.from_quat(child_quat, scalar_first=True)
                     after_rot = before_rot * R.from_rotvec(joint_pos * jnt_axis)
+                    assert not isinstance(after_rot, NotImplementedType), "Shouldn't get here T_T"
                     child_body_spec.quat = after_rot.as_quat(scalar_first=True)
                     joint_spec.ref = joint_pos
                 elif joint_spec.type == mj.mjtJoint.mjJNT_SLIDE:
@@ -1158,6 +1161,7 @@ class MlSpacesSceneBuilder:
                     extra_rot = R.from_rotvec([0.0, 0.0, -y_rot_offset], degrees=True)
                     r_quat = R.from_quat(quat, scalar_first=True)
                     r_quat_new = extra_rot * r_quat
+                    assert not isinstance(r_quat_new, NotImplementedType), "Shouldn't get here T_T"
                     quat = r_quat_new.as_quat(scalar_first=True)
 
         assert quat is not None, f"Got 'none' when getting the quaternion of object '{object_id}'"
@@ -1319,8 +1323,8 @@ class MlSpacesSceneBuilder:
                     assert isinstance(joint, mj.MjsJoint)
                     if joint.type not in {mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE}:
                         continue
-                    joint.stiffness = 0.0
-                    joint.damping = 0.1
+                    joint.stiffness[0] = 0.0
+                    joint.damping[0] = 0.1
                     joint.armature = 0.01
                     joint.frictionloss = 1
             case "drawer":
@@ -1328,8 +1332,8 @@ class MlSpacesSceneBuilder:
                     assert isinstance(joint, mj.MjsJoint)
                     if joint.type not in {mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE}:
                         continue
-                    joint.stiffness = 0.0
-                    joint.damping = 0.025
+                    joint.stiffness[0] = 0.0
+                    joint.damping[0] = 0.025
                     joint.armature = 0.05
                     joint.frictionloss = 1.0
             case "showerdoor":
@@ -1337,8 +1341,8 @@ class MlSpacesSceneBuilder:
                     assert isinstance(joint, mj.MjsJoint)
                     if joint.type not in {mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE}:
                         continue
-                    joint.stiffness = 0.0
-                    joint.damping = 0.1
+                    joint.stiffness[0] = 0.0
+                    joint.damping[0] = 0.1
                     joint.armature = 0.05
                     joint.frictionloss = 0.5
             case "oven":
@@ -1346,8 +1350,8 @@ class MlSpacesSceneBuilder:
                     assert isinstance(joint, mj.MjsJoint)
                     if joint.type not in {mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE}:
                         continue
-                    joint.stiffness = 1.0
-                    joint.damping = 10.0
+                    joint.stiffness[0] = 1.0
+                    joint.damping[0] = 10.0
                     joint.armature = 0.1
                     joint.frictionloss = 10.0
             case "dishwasher":
@@ -1355,8 +1359,8 @@ class MlSpacesSceneBuilder:
                     assert isinstance(joint, mj.MjsJoint)
                     if joint.type not in {mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE}:
                         continue
-                    joint.stiffness = 1.0
-                    joint.damping = 10.0
+                    joint.stiffness[0] = 1.0
+                    joint.damping[0] = 10.0
                     joint.armature = 0.1
                     joint.frictionloss = 10.0
             case "stoveknob":
@@ -1364,8 +1368,8 @@ class MlSpacesSceneBuilder:
                     assert isinstance(joint, mj.MjsJoint)
                     if joint.type not in {mj.mjtJoint.mjJNT_HINGE, mj.mjtJoint.mjJNT_SLIDE}:
                         continue
-                    joint.stiffness = 0.0
-                    joint.damping = 0.1
+                    joint.stiffness[0] = 0.0
+                    joint.damping[0] = 0.1
                     joint.armature = 0.1
                     joint.frictionloss = 0.5
 
@@ -1385,10 +1389,7 @@ class MlSpacesSceneBuilder:
                 )
                 self._assets_cache.textures[texture.name] = texture_info
 
-            if (
-                self.spec.texture(texture.name) is None
-                and texture.name not in self._textures_added_set
-            ):
+            if not self.spec.texture(texture.name) and texture.name not in self._textures_added_set:
                 self.spec.add_texture(
                     name=texture_info.name,
                     file=texture_info.file.as_posix(),
@@ -1427,7 +1428,7 @@ class MlSpacesSceneBuilder:
                 material_info.texture = self._assets_cache.textures[tex_id]
 
             if (
-                self.spec.material(material.name) is None
+                not self.spec.material(material.name)
                 and material.name not in self._materials_added_set
             ):
                 mat_spec = self.spec.add_material(name=material.name)
@@ -1436,7 +1437,7 @@ class MlSpacesSceneBuilder:
                     texture_info = material_info.texture
                     mat_spec.textures[mj.mjtTextureRole.mjTEXROLE_RGB.value] = texture_info.name
                     if (
-                        self.spec.texture(texture_info.name) is None
+                        self.spec.texture(texture_info.name)
                         and texture_info.name not in self._textures_added_set
                     ):
                         self.spec.add_texture(
@@ -1472,7 +1473,7 @@ class MlSpacesSceneBuilder:
                     inertia=mesh.inertia,
                 )
                 self._assets_cache.meshes[mesh_info.name] = mesh_info
-                if self.spec.mesh(mesh_info.name) is not None:
+                if self.spec.mesh(mesh_info.name):
                     msg = f"Mesh '{mesh_info.name}' already added to the spec"
                     self._logs["warnings"].append(msg)
                     log.warning(msg)
@@ -1480,9 +1481,10 @@ class MlSpacesSceneBuilder:
                     self.spec.add_mesh(
                         name=mesh_info.name,
                         file=mesh_info.file.as_posix(),
-                        scale=mesh_info.scale,
+                        scale=mesh_info.scale.tolist(),
                         inertia=mesh_info.inertia,
                     )
+
             model_spec.delete(mesh)
 
     def _setup_geoms_classes(
@@ -1531,8 +1533,8 @@ class MlSpacesSceneBuilder:
         light_type = light_json.get("type", "point").lower()
         match light_type:
             case "point":
-                position = np.array(unity_to_mj_pos([light_json["position"][k] for k in "xyz"]))
-                diffuse = np.array([light_json["rgb"][k] for k in "rgb"])
+                position = unity_to_mj_pos([light_json["position"][k] for k in "xyz"])
+                diffuse = [light_json["rgb"][k] for k in "rgb"]
                 l_range = light_json["range"]
 
                 self.spec.worldbody.add_light(
@@ -1542,16 +1544,16 @@ class MlSpacesSceneBuilder:
                     type=mj.mjtLightType.mjLIGHT_POINT,
                 )
             case "spot":
-                position = np.array(unity_to_mj_pos([light_json["position"][k] for k in "xyz"]))
+                position = unity_to_mj_pos([light_json["position"][k] for k in "xyz"])
                 direction = np.array(unity_to_mj_pos([light_json["direction"][k] for k in "xyz"]))
                 direction /= np.linalg.norm(direction)
-                diffuse = np.array([light_json["rgb"][k] for k in "rgb"])
+                diffuse = [light_json["rgb"][k] for k in "rgb"]
                 l_range = light_json["range"]
 
                 self.spec.worldbody.add_light(
                     pos=position,
                     diffuse=diffuse,
-                    dir=direction,
+                    dir=direction.tolist(),
                     range=l_range,
                     type=mj.mjtLightType.mjLIGHT_SPOT,
                 )
@@ -1583,7 +1585,6 @@ class MlSpacesSceneBuilder:
 
         self._name_mapping.walls[wall_json["id"]] = wall_name
 
-        mesh_wall: o3d.geometry.TriangleMesh | None = None
         mesh_filepath = self.cfg.target_assets_dir / f"{wall_name}.obj"
         if not mesh_filepath.is_file() or self.cfg.overwrite_mesh:
             p0 = vertices[0]
@@ -1616,13 +1617,13 @@ class MlSpacesSceneBuilder:
 
         wall_mat_info: MaterialInfo | None = self._setup_material(wall_json, SceneObjectType.WALL)
 
-        if self.spec.body(wall_name) is not None:
+        if self.spec.body(wall_name):
             raise RuntimeError(f"Wall '{wall_name}' already exists in the house spec")
 
         wall_body = self.spec.worldbody.add_body(name=wall_name)
 
         wall_mesh_name = wall_name
-        if self.spec.mesh(wall_mesh_name) is None:
+        if not self.spec.mesh(wall_mesh_name):
             mesh_rel_filepath = mesh_filepath.relative_to(self.cfg.target_dir)
             self.spec.add_mesh(
                 name=wall_mesh_name, file=mesh_rel_filepath.as_posix(), scale=[1, 1, -1]
@@ -1633,7 +1634,7 @@ class MlSpacesSceneBuilder:
             log.warning(msg)
 
         wall_visual_name = f"{wall_name}_visual_0"
-        if self.spec.geom(wall_visual_name) is None:
+        if not self.spec.geom(wall_visual_name):
             wall_geom = wall_body.add_geom(
                 name=wall_visual_name,
                 type=mj.mjtGeom.mjGEOM_MESH,
@@ -1645,7 +1646,7 @@ class MlSpacesSceneBuilder:
                 wall_geom.material = wall_mat_info.name
 
         wall_collider_name = f"{wall_name}_collision_0"
-        if self.spec.geom(wall_collider_name) is None:
+        if not self.spec.geom(wall_collider_name):
             wall_structural_geom = wall_body.add_geom(
                 name=wall_collider_name,
                 type=mj.mjtGeom.mjGEOM_MESH,
@@ -1719,21 +1720,20 @@ class MlSpacesSceneBuilder:
             [[xyz[k] for k in "xyz"] for xyz in room_json.get("floorPolygon", [])]
         )
 
-        if self.spec.body(room_name) is not None:
+        if self.spec.body(room_name):
             raise RuntimeError(f"Room with name {room_name} already exists in the house spec")
 
         room_body = self.spec.worldbody.add_body(name=room_name)
 
-        mesh_room: o3d.geometry.TriangleMesh | None = None
         mesh_filepath = self.cfg.target_assets_dir / f"{room_name}.obj"
         if not mesh_filepath.is_file() or self.cfg.overwrite_mesh:
             mesh_room = create_room_mesh(room_vertices, DEFAULT_MIN_WALL_THICKNESS * 5)
             with stdout_redirected():
-                o3d.io.write_triangle_mesh(mesh_filepath.as_posix(), mesh_room)
+                o3d.io.write_triangle_mesh(mesh_filepath, mesh_room)
             if self.cfg.room_opts.generate_uvs:
                 self.create_uv_coordinates(mesh_filepath, self.cfg.room_opts.uv_scale_factor)
         else:
-            mesh_room = o3d.io.read_triangle_mesh(mesh_filepath.as_posix())
+            mesh_room = o3d.io.read_triangle_mesh(mesh_filepath)
 
         assert mesh_room is not None, (
             f"Must have a valid 'mesh_room' by now. Filepath={mesh_filepath.as_posix()}"
@@ -1747,7 +1747,7 @@ class MlSpacesSceneBuilder:
         room_mat_info = self._setup_material(room_json, SceneObjectType.ROOM)
 
         room_mesh_name = room_name
-        if self.spec.mesh(room_mesh_name) is None:
+        if not self.spec.mesh(room_mesh_name):
             mesh_rel_filepath = mesh_filepath.relative_to(self.cfg.target_dir)
             self.spec.add_mesh(
                 name=room_mesh_name, file=mesh_rel_filepath.as_posix(), scale=[1, 1, -1]
@@ -1758,7 +1758,7 @@ class MlSpacesSceneBuilder:
             log.warning(msg)
 
         room_geom_name = f"{room_name}_visual_0"
-        if self.spec.geom(room_geom_name) is not None:
+        if self.spec.geom(room_geom_name):
             raise RuntimeError(
                 f"Geom {room_geom_name} for room {room_name} already exists in the house spec"
             )
@@ -1824,23 +1824,23 @@ class MlSpacesSceneBuilder:
         for wall_name, direction in zip([wall0_name, wall1_name], [1, -1]):
             geom_name = self._wall_cache[wall_name].geom_name
             geom_handle = self.spec.geom(geom_name)
-            if geom_handle is None:
+            if not geom_handle:
                 raise ValueError(f"Couldn't find geom called '{geom_name}' in the current spec")
             self.spec.delete(geom_handle)
 
             visual_name = self._wall_cache[wall_name].visual_name
             visual_handle = self.spec.geom(visual_name)
-            if visual_handle is None:
+            if not visual_handle:
                 raise ValueError(f"Couldn't find visual called '{visual_name}' in the current spec")
             self.spec.delete(visual_handle)
 
             body_name = self._wall_cache[wall_name].body_name
             body_handle = self.spec.body(body_name)
-            if body_handle is None:
+            if not body_handle:
                 raise ValueError(f"Couldn't find body called '{body_name}' in the current spec")
 
             mesh_handle = self.spec.mesh(wall_name)
-            if mesh_handle is None:
+            if not mesh_handle:
                 raise ValueError(f"Couldn't find mesh called '{wall_name}' in the current spec")
             self.spec.delete(mesh_handle)
 
@@ -1848,7 +1848,7 @@ class MlSpacesSceneBuilder:
             wall_mesh_filepath = self._wall_cache[wall_name].filepath
             wall_mesh = self._wall_cache[wall_name].mesh
 
-            updated_wall_mesh, asset_pos, asset_rot = make_hole_in_wall(
+            updated_wall_mesh, asset_pos, _ = make_hole_in_wall(
                 wall_mesh=wall_mesh,
                 hole_topleft=hole_topleft_bottomright[0],
                 hole_bottomright=hole_topleft_bottomright[1],
@@ -1867,7 +1867,7 @@ class MlSpacesSceneBuilder:
                 o3d.io.write_triangle_mesh(wall_mesh_filepath, updated_wall_mesh)
 
             wall_mesh_name = wall_name
-            if self.spec.mesh(wall_mesh_name) is None:
+            if not self.spec.mesh(wall_mesh_name):
                 mesh_rel_filepath = wall_mesh_filepath.relative_to(self.cfg.target_dir)
                 self.spec.add_mesh(
                     name=wall_mesh_name, file=mesh_rel_filepath.as_posix(), scale=[1, 1, -1]
@@ -1877,7 +1877,7 @@ class MlSpacesSceneBuilder:
                 self._logs["warnings"].append(msg)
                 log.warning(msg)
 
-            if self.spec.geom(visual_name) is None:
+            if not self.spec.geom(visual_name):
                 wall_visual_geom = body_handle.add_geom(
                     name=visual_name,
                     type=mj.mjtGeom.mjGEOM_MESH,
@@ -1914,7 +1914,7 @@ class MlSpacesSceneBuilder:
                 self._wall_cache[wall_name].mesh_colliders_paths.append(mesh_collider_path)
 
             if direction == 1 and asset_pos is not None:
-                pos = unity_to_mj_pos(asset_pos)  # type: ignore
+                pos = unity_to_mj_pos(asset_pos)
 
         assert pos is not None, f"Something went wrong when creating the door with id: {door_id}"
 
@@ -1929,6 +1929,7 @@ class MlSpacesSceneBuilder:
         y_axis_rotation = R.from_euler("y", theta, degrees=True)
         curr_rot = R.from_matrix(T_FIX_ROTMAT)
         new_rot = y_axis_rotation * curr_rot
+        assert not isinstance(new_rot, NotImplementedType), "Shouldn't get here T_T"
         quat = new_rot.as_quat()
 
         object_info = self.add_object_from_mjcf_model(door_json, position=pos, quaternion=quat)
@@ -1979,6 +1980,7 @@ class MlSpacesSceneBuilder:
                             )
 
                         after_rot = y_axis_rotation * before_rot
+                        assert not isinstance(after_rot, NotImplementedType), "Shouldn't get here"
                         joint.parent.quat = after_rot.as_quat(scalar_first=True)
                         new_ref = (np.pi / 2.0) * door_json["openness"]
 
@@ -2035,10 +2037,10 @@ class MlSpacesSceneBuilder:
                 flip_2d_coord=flip_2d_coord,
             )
             with stdout_redirected():
-                o3d.io.write_triangle_mesh(wall_mesh_filename.as_posix(), updated_wall_mesh)
+                o3d.io.write_triangle_mesh(wall_mesh_filename, updated_wall_mesh)
 
             if direction == 1 and asset_pos is not None:
-                pos = unity_to_mj_pos(asset_pos)  # type: ignore
+                pos = unity_to_mj_pos(asset_pos)
 
         assert pos is not None, (
             f"Something went wrong when creating the window with id: {window_id}"
@@ -2056,6 +2058,7 @@ class MlSpacesSceneBuilder:
         y_axis_rotation = R.from_euler("y", theta, degrees=True)
         curr_rot = R.from_matrix(T_FIX_ROTMAT)
         new_rot = y_axis_rotation * curr_rot
+        assert not isinstance(new_rot, NotImplementedType), "Shouldn't get here T_T"
         quat = new_rot.as_quat()
 
         object_info = self.add_object_from_mjcf_model(window_json, position=pos, quaternion=quat)
@@ -2113,11 +2116,7 @@ class MlSpacesSceneBuilder:
             mat_info = MaterialInfo(name=mat_id, rgba=color)
             self._assets_cache.materials[mat_id] = mat_info
 
-        if (
-            mat_info
-            and self.spec.material(mat_id) is None
-            and mat_id not in self._materials_added_set
-        ):
+        if mat_info and not self.spec.material(mat_id) and mat_id not in self._materials_added_set:
             mat_spec = self.spec.add_material(name=mat_info.name)
             self._materials_added_set.add(mat_id)
             if scene_obj_type == SceneObjectType.WALL and "color" in mat_json:
@@ -2133,7 +2132,7 @@ class MlSpacesSceneBuilder:
                     mat_info.texture.name not in self._assets_cache.textures
                     and mat_info.texture.name not in self._textures_added_set
                 ):
-                    if self.spec.texture(mat_info.texture.name) is not None:
+                    if self.spec.texture(mat_info.texture.name):
                         msg = f"Texture '{mat_info.texture.name}' is already in the spec"
                         self._logs["warnings"].append(msg)
                         log.warning(msg)
@@ -2147,58 +2146,64 @@ class MlSpacesSceneBuilder:
 
         return mat_info
 
+    # TODO(wilbert): disabled for now until we replace the uv unwrapping from bpy, as we can't
+    # use bpy under py312, they just jumped directly from py311 to py313 T_T
+
     def create_uv_coordinates(self, filepath: Path, uv_scale_factor: float = 1.0) -> None:
-        if not filepath.is_file():
-            return
+        pass
 
-        with stdout_redirected():
-            bpy.context.scene.frame_set(1)
-            bpy.ops.object.mode_set(mode="OBJECT")
-
-            bpy.ops.object.select_all(action="SELECT")
-            bpy.ops.object.delete()
-
-            bpy.ops.wm.obj_import(filepath=filepath.as_posix())
-
-            # Apply UV mapping ------------------------------------
-            for obj in bpy.data.objects:
-                obj.select_set(True)
-                bpy.context.view_layer.objects.active = obj
-                for modifier in obj.modifiers:
-                    bpy.ops.object.modifier_apply(modifier=modifier.name)
-            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-            bpy.ops.object.parent_clear(type="CLEAR")
-            # -----------------------------------------------------
-            obj = bpy.context.selected_objects[0]
-
-            bpy.context.view_layer.objects.active = obj
-
-            bpy.ops.object.mode_set(mode="EDIT")
-            bpy.ops.mesh.select_mode(type="VERT")
-            bpy.ops.mesh.select_all(action="SELECT")
-
-            bpy.ops.mesh.remove_doubles()
-
-            bpy.ops.mesh.normals_make_consistent(inside=False)
-
-            bpy.ops.mesh.select_non_manifold()
-            bpy.ops.mesh.remove_doubles()
-
-            bpy.ops.mesh.uv_texture_add()
-
-            bpy.ops.object.mode_set(mode="EDIT")
-            bpy.ops.mesh.select_mode(type="FACE")
-            bpy.ops.mesh.select_all(action="SELECT")
-            bpy.context.view_layer.update()
-
-            bpy.ops.uv.cube_project(cube_size=uv_scale_factor)
-
-            bpy.ops.object.mode_set(mode="OBJECT")
-            obj.select_set(True)
-
-            bpy.ops.wm.obj_export(
-                filepath=filepath.as_posix(),
-                export_selected_objects=True,
-                export_uv=True,
-                export_materials=False,
-            )
+    # def create_uv_coordinates(self, filepath: Path, uv_scale_factor: float = 1.0) -> None:
+    #     if not filepath.is_file():
+    #         return
+    #
+    #     with stdout_redirected():
+    #         bpy.context.scene.frame_set(1)
+    #         bpy.ops.object.mode_set(mode="OBJECT")
+    #
+    #         bpy.ops.object.select_all(action="SELECT")
+    #         bpy.ops.object.delete()
+    #
+    #         bpy.ops.wm.obj_import(filepath=filepath.as_posix())
+    #
+    #         # Apply UV mapping ------------------------------------
+    #         for obj in bpy.data.objects:
+    #             obj.select_set(True)
+    #             bpy.context.view_layer.objects.active = obj
+    #             for modifier in obj.modifiers:
+    #                 bpy.ops.object.modifier_apply(modifier=modifier.name)
+    #         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    #         bpy.ops.object.parent_clear(type="CLEAR")
+    #         # -----------------------------------------------------
+    #         obj = bpy.context.selected_objects[0]
+    #
+    #         bpy.context.view_layer.objects.active = obj
+    #
+    #         bpy.ops.object.mode_set(mode="EDIT")
+    #         bpy.ops.mesh.select_mode(type="VERT")
+    #         bpy.ops.mesh.select_all(action="SELECT")
+    #
+    #         bpy.ops.mesh.remove_doubles()
+    #
+    #         bpy.ops.mesh.normals_make_consistent(inside=False)
+    #
+    #         bpy.ops.mesh.select_non_manifold()
+    #         bpy.ops.mesh.remove_doubles()
+    #
+    #         bpy.ops.mesh.uv_texture_add()
+    #
+    #         bpy.ops.object.mode_set(mode="EDIT")
+    #         bpy.ops.mesh.select_mode(type="FACE")
+    #         bpy.ops.mesh.select_all(action="SELECT")
+    #         bpy.context.view_layer.update()
+    #
+    #         bpy.ops.uv.cube_project(cube_size=uv_scale_factor)
+    #
+    #         bpy.ops.object.mode_set(mode="OBJECT")
+    #         obj.select_set(True)
+    #
+    #         bpy.ops.wm.obj_export(
+    #             filepath=filepath.as_posix(),
+    #             export_selected_objects=True,
+    #             export_uv=True,
+    #             export_materials=False,
+    #         )

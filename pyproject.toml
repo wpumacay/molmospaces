@@ -91,7 +91,7 @@ grasp = [
 housegen = [
     "p_tqdm",
     "open3d>=0.19.0",
-    "bpy~=5.3.1",
+    # "bpy~=5.3.1",
 ]
 curobo = [
     "nvidia-curobo @ git+https://github.com/allenai/curobo.git@87e857d46fa5398f268c7f31d26566351be8671d",
