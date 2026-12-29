@@ -173,6 +173,12 @@ class MlSpacesExpConfig(Config, ABC):
     no_cached_map: bool = False
     """Whether or not to cache the generated thormap to disk after creating it for a datagen run"""
 
+    use_filament: bool = True
+    """Whether or not to use the Filament renderer for the experiment"""
+
+    use_experimental: bool = True
+    """Whether or not to use the experimental features in the /experimental folder"""
+
     def model_post_init(self, _context: Any) -> None:
         def is_multiple(val_a: float, val_b: float) -> bool:
             if val_b == 0:

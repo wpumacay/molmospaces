@@ -1,3 +1,5 @@
+from typing import override
+
 import mujoco as mj
 import mujoco_warp as mjw
 import numpy as np
@@ -42,13 +44,16 @@ class NativeClassicRenderer(IRenderer):
             max_geom=max_geom,
         )
 
+    @override
     @property
     def scene(self) -> mj.MjvScene:
         return self._renderer_impl.scene
 
+    @override
     def reset(self) -> None:
         self._modes.clear()
 
+    @override
     def update(
         self,
         data: SimData,
@@ -74,6 +79,7 @@ class NativeClassicRenderer(IRenderer):
                     "Haven't defined how to handle update() when using mjwarp sim Data"
                 )
 
+    @override
     def render(self) -> dict[RenderMode, np.ndarray]:
         render_products: dict[RenderMode, np.ndarray] = {}
 
@@ -97,6 +103,7 @@ class NativeClassicRenderer(IRenderer):
 
         return render_products
 
+    @override
     def close(self) -> None:
         if hasattr(self, "_renderer_impl"):
             self._renderer_impl.close()
@@ -134,4 +141,4 @@ if __name__ == "__main__":
         render_products = renderer.render()
         if args.mode == RenderMode.RGB:
             pil_image = Image.fromarray(render_products[args.mode])
-            pil_image.save(f"render_{args.model.stem}.png")
+            pil_image.save(f"render_classic_{args.model.stem}.png")

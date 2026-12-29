@@ -39,6 +39,11 @@ def pytest_addoption(parser):
         action="store_true",
         help="If set, it would use the experimental features in the tests",
     )
+    parser.addoption(
+        "--filament",
+        action="store_true",
+        help="If set, any rendering related test will use the filament renderer when possible",
+    )
 
 
 @pytest.fixture
@@ -74,3 +79,8 @@ def log(request):
 @pytest.fixture
 def experimental(request):
     return request.config.getoption("--experimental")
+
+
+@pytest.fixture
+def filament(request):
+    return request.config.getoption("--filament")

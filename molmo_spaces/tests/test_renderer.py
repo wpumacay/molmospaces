@@ -17,8 +17,8 @@ from tqdm import tqdm
 
 from molmo_spaces.experimental.rendering.base import RenderMode
 from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
+from molmo_spaces.experimental.rendering.native_filament import NativeFilamentRenderer
 from molmo_spaces.molmo_spaces_constants import get_scenes_root
-from molmo_spaces.renderer.opengl_rendering import MjOpenGLRenderer
 from molmo_spaces.utils.lazy_loading_utils import install_objects_for_scene, install_scene_from_path
 
 from .utils import WANDB_PROJECT_NAME
@@ -29,7 +29,8 @@ TEST_HOUSES_RENDER_DATA = TEST_DATA_FOLDER / "render_house.yaml"
 TEST_GENERATED_DATA = TEST_DATA_FOLDER / "render_house.npz"
 TEST_RENDER_MSE_THRESHOLD = 0.1
 
-RENDER_RGB_FILENAME = "render_rgb.png"
+RGB_CLASSIC_FILENAME = "render_classic_rgb.png"
+RGB_FILAMENT_FILENAME = "render_filament_rgb.png"
 
 VIEWPORT: tuple[int, int] = (800, 600)
 
@@ -59,7 +60,7 @@ def xyaxes_to_quat(x_axis: np.ndarray, y_axis: np.ndarray) -> np.ndarray:
 
 
 def take_render_for_house(
-    house_xml: Path, house_name: str, use_experimental: bool = False
+    house_xml: Path, house_name: str, use_filament: bool = False
 ) -> np.ndarray:
     install_scene_from_path(house_xml)
     install_objects_for_scene(house_xml, exclude_thor=True)
@@ -89,20 +90,21 @@ def take_render_for_house(
     cam.type = mj.mjtCamera.mjCAMERA_FIXED
     cam.fixedcamid = mj.mj_name2id(model, mj.mjtObj.mjOBJ_CAMERA, "main")
 
-    if use_experimental:
+    if use_filament:
+        renderer = NativeFilamentRenderer(
+            model, viewport_width=VIEWPORT[0], viewport_height=VIEWPORT[1]
+        )
+    else:
         renderer = NativeClassicRenderer(
             model, viewport_width=VIEWPORT[0], viewport_height=VIEWPORT[1]
         )
-        renderer.enable_mode(RenderMode.RGB)
-        renderer.update(data, camera=cam)
-        render_products = renderer.render()
-        pixels = render_products[RenderMode.RGB]
-    else:
-        renderer = MjOpenGLRenderer(model, width=VIEWPORT[0], height=VIEWPORT[1])
-        renderer.update(data, camera=cam)
-        pixels = renderer.render()
+    renderer.enable_mode(RenderMode.RGB)
+    renderer.update(data, camera=cam)
+    render_products = renderer.render()
+    pixels = render_products[RenderMode.RGB]
 
-    img_path = TEST_OUTPUT_DIR / house_name / RENDER_RGB_FILENAME
+    rgb_filename = RGB_FILAMENT_FILENAME if use_filament else RGB_CLASSIC_FILENAME
+    img_path = TEST_OUTPUT_DIR / house_name / rgb_filename
     img_path.parent.mkdir(exist_ok=True, parents=True)
 
     pil_image = Image.fromarray(pixels)
@@ -126,13 +128,14 @@ def saved_data():
 
 def get_expected_data(
     saved_data: Any, dataset: str, split: str
-) -> tuple[np.ndarray, dict[int, int]]:
+) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
     house_type = "ithor" if dataset == "ithor" else f"{dataset}-{split}"
     house_test_data = saved_data[house_type].item()
-    house_expected_images = house_test_data["images"]
+    house_expected_images_classic = house_test_data.get("images-classic", np.array([]))
+    house_expected_images_filament = house_test_data.get("images-filament", np.array([]))
     house_indices_map = {house_idx: i for i, house_idx in enumerate(house_test_data["indices"])}
 
-    return house_expected_images, house_indices_map
+    return house_expected_images_classic, house_expected_images_filament, house_indices_map
 
 
 @pytest.mark.parametrize(
@@ -143,7 +146,6 @@ def test_house_render(
     saved_data: Any,
     dry_run: bool,
     generate_test_data: bool,
-    experimental: bool,
     dataset: str,
     split: str,
     house_indices: list[int],
@@ -163,21 +165,29 @@ def test_house_render(
         ]
         house_names = [f"{dataset}-{split}-{idx}" for idx in house_indices]
 
-    expected_images, indices_reverse_map = get_expected_data(saved_data, dataset, split)
+    expected_images_classic, expected_images_filament, indices_reverse_map = get_expected_data(
+        saved_data, dataset, split
+    )
 
     with tqdm(zip(house_indices, house_xmls, house_names), total=len(house_xmls)) as pbar:
         for house_idx, house_xml, house_name in pbar:
-            pbar.set_description(house_name)
-            new_house_image = take_render_for_house(house_xml, house_name, experimental)
-            if generate_test_data:
-                continue
+            for use_filament in (False, True):
+                pbar.set_description(house_name)
+                new_house_image = take_render_for_house(house_xml, house_name, use_filament)
+                if generate_test_data:
+                    continue
 
-            exp_house_image: np.ndarray = expected_images[indices_reverse_map[house_idx]]
-            new_house_image_f64 = new_house_image.astype(np.float64) / 255.0
-            exp_house_image_f64 = exp_house_image.astype(np.float64) / 255.0
-            error = np.mean((new_house_image_f64 - exp_house_image_f64) ** 2).item()
+                if use_filament:
+                    exp_house_image = expected_images_filament[indices_reverse_map[house_idx]]
+                else:
+                    exp_house_image = expected_images_classic[indices_reverse_map[house_idx]]
+                new_house_image_f64 = new_house_image.astype(np.float64) / 255.0
+                exp_house_image_f64 = exp_house_image.astype(np.float64) / 255.0
+                error = np.mean((new_house_image_f64 - exp_house_image_f64) ** 2).item()
 
-            assert error <= TEST_RENDER_MSE_THRESHOLD, "MSError of images is higher than threshold"
+                assert error <= TEST_RENDER_MSE_THRESHOLD, (
+                    "MSError of images is higher than threshold"
+                )
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -209,29 +219,44 @@ def setup_fn(pytestconfig):
         run_name = f"datagen-ci-{DATETIME_NOW}-renderer"
         with wandb.init(project=WANDB_PROJECT_NAME, name=run_name) as run:
             for dataset, split, house_indices in HOUSE_RENDER_TEST_CASES:
-                expected_images, indices_reverse_map = get_expected_data(saved_data, dataset, split)
+                expected_images_classic, expected_images_filament, indices_reverse_map = (
+                    get_expected_data(saved_data, dataset, split)
+                )
 
-                table = wandb.Table(columns=["house-name", "new-view", "expected-view", "match"])
+                table = wandb.Table(
+                    columns=["house-name", "renderer", "new-view", "expected-view", "match"]
+                )
                 for i in house_indices:
-                    house_name = f"ithor-{i}" if dataset == "ithor" else f"{dataset}-{split}-{i}"
-                    house_rgb_path = TEST_OUTPUT_DIR / house_name / RENDER_RGB_FILENAME
-                    with Image.open(house_rgb_path) as pil_img:
-                        house_rgb = np.array(pil_img)
-                    house_rgb_expected: np.ndarray = expected_images[indices_reverse_map[i]]
+                    for use_filament in (False, True):
+                        house_name = (
+                            f"ithor-{i}" if dataset == "ithor" else f"{dataset}-{split}-{i}"
+                        )
+                        rgb_filename = (
+                            RGB_FILAMENT_FILENAME if use_filament else RGB_CLASSIC_FILENAME
+                        )
+                        house_rgb_path = TEST_OUTPUT_DIR / house_name / rgb_filename
+                        with Image.open(house_rgb_path) as pil_img:
+                            house_rgb = np.array(pil_img)
 
-                    house_rgb_f64 = house_rgb.astype(np.float64) / 255.0
-                    house_rgb_expected_f64 = house_rgb_expected.astype(np.float64) / 255.0
+                        if use_filament:
+                            house_rgb_expected = expected_images_filament[indices_reverse_map[i]]
+                        else:
+                            house_rgb_expected = expected_images_classic[indices_reverse_map[i]]
 
-                    error = np.mean((house_rgb_f64 - house_rgb_expected_f64) ** 2).item()
+                        house_rgb_f64 = house_rgb.astype(np.float64) / 255.0
+                        house_rgb_expected_f64 = house_rgb_expected.astype(np.float64) / 255.0
 
-                    images_match = error <= TEST_RENDER_MSE_THRESHOLD
+                        error = np.mean((house_rgb_f64 - house_rgb_expected_f64) ** 2).item()
 
-                    table.add_data(
-                        house_name,
-                        wandb.Image(house_rgb),
-                        wandb.Image(house_rgb_expected),
-                        images_match,
-                    )
+                        images_match = error <= TEST_RENDER_MSE_THRESHOLD
+
+                        table.add_data(
+                            house_name,
+                            "filament" if use_filament else "classic",
+                            wandb.Image(house_rgb),
+                            wandb.Image(house_rgb_expected),
+                            images_match,
+                        )
                 log_key = "ithor" if dataset == "ithor" else f"{dataset}-{split}"
                 run.log({log_key: table})
 
@@ -241,15 +266,25 @@ def setup_fn(pytestconfig):
         data: dict[str, Any] = {}
         for dataset, split, house_indices in HOUSE_RENDER_TEST_CASES:
             house_type = "ithor" if dataset == "ithor" else f"{dataset}-{split}"
-            frames = []
+            frames_classic = []
+            frames_filament = []
             for i in house_indices:
-                house_name = f"{house_type}-{i}"
-                house_rgb_path = TEST_OUTPUT_DIR / house_name / RENDER_RGB_FILENAME
-                with Image.open(house_rgb_path) as pil_img:
-                    house_rgb = np.array(pil_img)
-                frames.append(house_rgb)
+                for use_filament in (False, True):
+                    house_name = f"{house_type}-{i}"
+                    rgb_filename = RGB_FILAMENT_FILENAME if use_filament else RGB_CLASSIC_FILENAME
+                    house_rgb_path = TEST_OUTPUT_DIR / house_name / rgb_filename
+                    with Image.open(house_rgb_path) as pil_img:
+                        house_rgb = np.array(pil_img)
+                    if use_filament:
+                        frames_filament.append(house_rgb)
+                    else:
+                        frames_classic.append(house_rgb)
 
-            data[house_type] = {"images": np.stack(frames, axis=0), "indices": house_indices}
+            data[house_type] = {
+                "images-classic": np.stack(frames_classic, axis=0),
+                "images-filament": np.stack(frames_filament, axis=0),
+                "indices": house_indices,
+            }
 
         np.savez_compressed(TEST_GENERATED_DATA, **data)
 
