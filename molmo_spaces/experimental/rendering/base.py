@@ -36,6 +36,14 @@ class IRenderer(abc.ABC):
 
         self._modes: set[RenderMode] = set()
 
+    @property
+    def model(self) -> mj.MjModel:
+        return self._model
+
+    @property
+    @abc.abstractmethod
+    def scene(self) -> mj.MjvScene: ...
+
     @abc.abstractmethod
     def reset(self) -> None: ...
 

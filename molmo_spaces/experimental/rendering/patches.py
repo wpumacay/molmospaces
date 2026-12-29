@@ -25,7 +25,7 @@ def patched_classic_render(self, *, out: np.ndarray | None = None) -> np.ndarray
             out_shape = (self._height, self._width)
             out_dtype = np.float32
         elif self._segmentation_rendering:
-            out_shape = (self._height, self._width, 2)
+            out_shape = (self._height, self._width, 3)
             out_dtype = np.int32
         else:
             out_shape = (self._height, self._width, 3)
@@ -102,7 +102,7 @@ def patched_classic_render(self, *, out: np.ndarray | None = None) -> np.ndarray
             # Remap segid to 3-channel (object ID, object type, body ID) triplet.
             # Seg ID 0 is background -- will be remapped to (-1, -1).
             ngeoms = self._scene.ngeom
-            segid2output = np.full((max_segid + 1, 2), fill_value=-1, dtype=np.int32)
+            segid2output = np.full((max_segid + 1, 3), fill_value=-1, dtype=np.int32)
 
             def geomid_to_body_id(geomid):
                 return self.model.geom_bodyid[geomid]

@@ -42,6 +42,10 @@ class NativeClassicRenderer(IRenderer):
             max_geom=max_geom,
         )
 
+    @property
+    def scene(self) -> mj.MjvScene:
+        return self._renderer_impl.scene
+
     def reset(self) -> None:
         self._modes.clear()
 

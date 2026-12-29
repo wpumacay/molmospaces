@@ -37,15 +37,19 @@ SCENEMAP_INFO_KEYS: tuple[str, ...] = (
 
 
 def generate_occupancy_map(
-    dataset: str, house_xml: Path, house_name: str
+    dataset: str, house_xml: Path, house_name: str, use_experimental: bool = False
 ) -> tuple[npt.NDArray[np.uint8], dict[str, Any]]:
     install_scene_from_path(house_xml)
     install_objects_for_scene(house_xml, exclude_thor=True)
 
     if dataset == "ithor":
-        scenemap = iTHORMap.from_mj_model_path(house_xml.as_posix())
+        scenemap = iTHORMap.from_mj_model_path(
+            house_xml.as_posix(), use_experimental=use_experimental
+        )
     else:
-        scenemap = ProcTHORMap.from_mj_model_path(house_xml.as_posix())
+        scenemap = ProcTHORMap.from_mj_model_path(
+            house_xml.as_posix(), use_experimental=use_experimental
+        )
 
     map_filepath = TEST_OUTPUT_DIR / house_name / SCENEMAP_FILENAME
     map_filepath.parent.mkdir(exist_ok=True, parents=True)
@@ -98,6 +102,7 @@ def test_house_scenemap(
     saved_info: Any,
     dry_run: bool,
     generate_test_data: bool,
+    experimental: bool,
     dataset: str,
     split: str,
     house_indices: list[int],
@@ -120,7 +125,9 @@ def test_house_scenemap(
     with tqdm(zip(house_xmls, house_names), total=len(house_xmls)) as pbar:
         for house_xml, house_name in pbar:
             pbar.set_description(house_name)
-            new_image, new_info = generate_occupancy_map(dataset, house_xml, house_name)
+            new_image, new_info = generate_occupancy_map(
+                dataset, house_xml, house_name, experimental
+            )
             if generate_test_data:
                 continue
 

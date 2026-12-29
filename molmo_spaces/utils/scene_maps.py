@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import copy
 import gc
-import glob
 import json
 import logging
-import os
 import re
 
 import cv2
@@ -14,6 +12,8 @@ import numpy as np
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
+from molmo_spaces.experimental.rendering.base import IRenderer, RenderMode
+from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
 from molmo_spaces.renderer.filament_rendering import MjFilamentRenderer
 from molmo_spaces.renderer.opengl_rendering import MjOpenGLRenderer
 from molmo_spaces.utils.linalg_utils import homogenize, inverse_homogeneous_matrix, single_or_batch
@@ -35,12 +35,24 @@ def _get_renderer(
     device_id: int | None = None,
     use_filament: bool = False,
 ) -> MjOpenGLRenderer | MjFilamentRenderer:
-    renderer: MjOpenGLRenderer | MjFilamentRenderer | None = None
     if use_filament:
-        renderer = MjFilamentRenderer(model, height=height, width=width)
+        return MjFilamentRenderer(model, height=height, width=width)
     else:
-        renderer = MjOpenGLRenderer(model, height=height, width=width, device_id=device_id)
-    return renderer
+        return MjOpenGLRenderer(model, height=height, width=width, device_id=device_id)
+
+
+def _get_experimental_renderer(
+    model: mj.MjModel,
+    width: int,
+    height: int,
+    device_id: int | None = None,
+    use_filament: bool = False,
+) -> IRenderer:
+    if use_filament:
+        # TODO(wilbert): use the filament wrapper here once it's implemented
+        return NativeClassicRenderer(model, width, height, device_id=device_id)
+    else:
+        return NativeClassicRenderer(model, width, height, device_id=device_id)
 
 
 def _delete_blacklisted_bodies(spec: mj.MjSpec) -> int:
@@ -754,6 +766,7 @@ class ProcTHORMap(THORMap):
         data: mj.MjData | None = None,
         device_id: int | None = None,
         use_filament: bool = False,
+        use_experimental: bool = False,
     ) -> ProcTHORMap:
         """
         Generate a ProcTHORMap from a MuJoCo model with the open door path cleared.
@@ -874,6 +887,7 @@ class ProcTHORMap(THORMap):
         # Helper function to render occupancy map at a given camera height.
         # When cam_distance == 5.0, it also returns the cam_to_world transform.
         def render_occupancy(cam_distance: float):
+            nonlocal model, data
             cam = mj.MjvCamera()
             cam.type = mj.mjtCamera.mjCAMERA_FREE
             cam.lookat[:] = aabb_center
@@ -886,9 +900,22 @@ class ProcTHORMap(THORMap):
             w = round(px_per_m * aabb_size[1])
             effective_px = h / aabb_size[0]
 
-            renderer = _get_renderer(
-                model, width=w, height=h, device_id=device_id, use_filament=use_filament
-            )
+            if use_experimental:
+                del model, data
+
+                spec = mj.MjSpec.from_file(model_path)
+                spec.visual.global_.offwidth = w
+                spec.visual.global_.offheight = h
+
+                model, data = cls.safe_model_data(spec, None)
+                renderer = _get_experimental_renderer(
+                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
+                )
+            else:
+                renderer = _get_renderer(
+                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
+                )
+            assert data is not None
             renderer.update(data, cam)
             for camera in renderer.scene.camera:
                 camera: mj.MjvGLCamera
@@ -896,8 +923,14 @@ class ProcTHORMap(THORMap):
                 camera.frustum_bottom = -aabb_size[0] / 2
                 camera.frustum_top = aabb_size[0] / 2
 
-            renderer.enable_segmentation_rendering()
-            seg = renderer.render()
+            if isinstance(renderer, MjOpenGLRenderer | MjFilamentRenderer):
+                renderer.enable_segmentation_rendering()
+                seg = renderer.render()
+            elif isinstance(renderer, NativeClassicRenderer):
+                renderer.enable_mode(RenderMode.SEGMENTATION)
+                render_products = renderer.render()
+                seg = render_products[RenderMode.SEGMENTATION]
+
             seg_geom = seg[..., 0]
             # seg_body = seg[..., 2]
             cam_to_world = None
@@ -1037,6 +1070,7 @@ class iTHORMap(ProcTHORMap):
         data: mj.MjData | None = None,
         device_id: int | None = None,
         use_filament: bool = False,
+        use_experimental: bool = False,
     ) -> iTHORMap:
         # We make two passes of spec/model loading:
         #  1. determine which objects are more than 1.5m above the floor
@@ -1082,10 +1116,26 @@ class iTHORMap(ProcTHORMap):
         # If any low-level body is low, the top-level one cannot be considered high
         high_names -= low_names
 
+        if camera is None:
+            _, view_aabb_size = geom_aabb(model, data, floor_ids, tight_mesh=False)
+            view_aabb_size += np.array([2, 2, 0])  # add 1m buffer to each side
+            view_width, view_height = (
+                round(px_per_m * view_aabb_size[1]),
+                round(px_per_m * view_aabb_size[0]),
+            )
+        else:
+            cam_model = model.cam(camera)
+            assert model.cam_projection[cam_model.id] == mj.mjtProjection.mjPROJ_ORTHOGRAPHIC, (
+                "Camera must be orthographic"
+            )
+            view_width, view_height = model.cam_resolution[cam_model.id]
+
         del data, model
 
         # Pass 2.
         spec = mj.MjSpec.from_file(model_path)
+        spec.visual.global_.offwidth = view_width
+        spec.visual.global_.offheight = view_height
 
         # Delete high bodies
         for body in spec.worldbody.bodies:
@@ -1119,9 +1169,14 @@ class iTHORMap(ProcTHORMap):
             cam.orthographic = 1
             h, w = round(px_per_m * aabb_size[0]), round(px_per_m * aabb_size[1])
             px_per_m = h / aabb_size[0]  # recompute to account for rounding
-            renderer = _get_renderer(
-                model, width=w, height=h, device_id=device_id, use_filament=use_filament
-            )
+            if use_experimental:
+                renderer = _get_experimental_renderer(
+                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
+                )
+            else:
+                renderer = _get_renderer(
+                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
+                )
             renderer.update(data, cam)
             for camera in renderer.scene.camera:
                 camera: mj.MjvGLCamera
@@ -1130,12 +1185,19 @@ class iTHORMap(ProcTHORMap):
                 camera.frustum_top = aabb_size[0] / 2
         else:
             cam_model = model.cam(camera)
-            assert model.cam_orthographic[cam_model.id], "Camera must be orthographic"
+            assert model.cam_projection[cam_model.id] == mj.mjtProjection.mjPROJ_ORTHOGRAPHIC, (
+                "Camera must be orthographic"
+            )
             w, h = model.cam_resolution[cam_model.id]
             px_per_m = h / cam_model.fovy.item()
-            renderer = _get_renderer(
-                model, width=w, height=h, device_id=device_id, use_filament=use_filament
-            )
+            if use_experimental:
+                renderer = _get_experimental_renderer(
+                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
+                )
+            else:
+                renderer = _get_renderer(
+                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
+                )
             renderer.update(data, camera)
 
         cam_to_world = np.eye(4)
@@ -1146,8 +1208,13 @@ class iTHORMap(ProcTHORMap):
         )
         assert np.allclose(cam_to_world[:3, 2], [0, 0, 1]), "Camera must be pointing straight down"
 
-        renderer.enable_segmentation_rendering()
-        seg = renderer.render()[..., 0]
+        if isinstance(renderer, MjOpenGLRenderer | MjFilamentRenderer):
+            renderer.enable_segmentation_rendering()
+            seg = renderer.render()[..., 0]
+        elif isinstance(renderer, NativeClassicRenderer):
+            renderer.enable_mode(RenderMode.SEGMENTATION)
+            render_products = renderer.render()
+            seg = render_products[RenderMode.SEGMENTATION][..., 0]
         renderer.close()
 
         # Assemble occumancy map from segmentation
@@ -1277,71 +1344,3 @@ class iTHORMap(ProcTHORMap):
             )
         else:
             raise ValueError(f"Unsupported file format: {path}")
-
-
-if __name__ == "__main__":
-    import glob
-
-    import matplotlib.pyplot as plt
-
-    from molmo_spaces.molmo_spaces_constants import ASSETS_DIR
-
-    run_procthor_map_generation = True
-    run_ithor_map_generation = True
-
-    if run_procthor_map_generation:
-        dir_path = f"{ASSETS_DIR}/scenes/procthor-10k-train"
-        xmls = glob.glob(os.path.join(dir_path, "train_1.xml"))
-        print(len(xmls))
-        for model_path in xmls:
-            if "ceiling" in model_path:
-                continue
-            # model_path = "debug/good_procthor/FloorPlan319_physics.xml"
-            print(model_path)
-            procthormap = ProcTHORMap.from_mj_model_path(
-                model_path, agent_radius=None, px_per_m=200, device_id=None
-            )
-            procthormap.save(model_path.replace(".xml", "_map.png"))
-
-            # test loading
-            procthormap_loaded = ProcTHORMap.load(model_path.replace(".xml", "_map.png"))
-            assert np.all(procthormap.occupancy == procthormap_loaded.occupancy)
-            assert np.all(procthormap.room_map == procthormap_loaded.room_map)
-            assert np.all(procthormap.world_to_map == procthormap_loaded.world_to_map)
-            assert np.all(procthormap.map_to_world == procthormap_loaded.map_to_world)
-            assert np.isclose(procthormap.px_per_m, procthormap_loaded.px_per_m)
-            assert procthormap.room_ids_to_name == procthormap_loaded.room_ids_to_name
-
-            # plot free points
-            free_points = procthormap_loaded.get_free_points_by_room("room|2")
-            # plot free points
-            room_map = procthormap_loaded._room_map
-            free_points_px = procthormap_loaded.pos_m_to_px(free_points[0])
-
-            plt.figure()
-            # filter room map to only include room 2 , keeping two dimensions
-            one_room_map = room_map
-            one_room_map[one_room_map != 1] = 0  # this flattens the array to one dimension
-
-            plt.imshow(room_map)
-            plt.scatter(free_points_px[1], free_points_px[0], c="red", s=1)
-            plt.savefig(model_path.replace(".xml", "_free_points.png"))
-            plt.close()
-            # except Exception as e:
-            #    print(f"Error generating map for {model_path}: {e}")
-
-    if run_ithor_map_generation:
-        dir_path = f"{ASSETS_DIR}/scenes/ithor_091625"
-        xmls = glob.glob(os.path.join(dir_path, "FloorPlan1_physics_mesh.xml"))
-        print(len(xmls))
-        for model_path in xmls:
-            # model_path = "debug/good_iTHOR/FloorPlan319_physics.xml"
-            print(model_path)
-            ithormap = iTHORMap.from_mj_model_path(
-                model_path, agent_radius=0.25, px_per_m=200, device_id=None
-            )
-            # ithormap.save("debug/iTHOR/FloorPlan7_physics_map.png")
-
-            ithormap.save(model_path.replace(".xml", "_map.png"))
-            # except Exception as e:
-            #    print(f"Error generating map for {model_path}: {e}")
