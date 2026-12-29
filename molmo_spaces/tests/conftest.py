@@ -34,6 +34,11 @@ def pytest_addoption(parser):
         default="none",
         help="The log level used for the internal loggers",
     )
+    parser.addoption(
+        "--experimental",
+        action="store_true",
+        help="If set, it would use the experimental features in the tests",
+    )
 
 
 @pytest.fixture
@@ -64,3 +69,8 @@ def dry_run(request):
 @pytest.fixture
 def log(request):
     return request.config.getoption("--log")
+
+
+@pytest.fixture
+def experimental(request):
+    return request.config.getoption("--experimental")

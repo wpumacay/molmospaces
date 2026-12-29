@@ -15,6 +15,8 @@ from PIL import Image
 from scipy.spatial.transform import Rotation as R
 from tqdm import tqdm
 
+from molmo_spaces.experimental.rendering.base import RenderMode
+from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
 from molmo_spaces.molmo_spaces_constants import get_scenes_root
 from molmo_spaces.renderer.opengl_rendering import MjOpenGLRenderer
 from molmo_spaces.utils.lazy_loading_utils import install_objects_for_scene, install_scene_from_path
@@ -56,7 +58,9 @@ def xyaxes_to_quat(x_axis: np.ndarray, y_axis: np.ndarray) -> np.ndarray:
     return R.from_matrix(rotmat).as_quat(scalar_first=True)
 
 
-def take_render_for_house(house_xml: Path, house_name: str) -> np.ndarray:
+def take_render_for_house(
+    house_xml: Path, house_name: str, use_experimental: bool = False
+) -> np.ndarray:
     install_scene_from_path(house_xml)
     install_objects_for_scene(house_xml, exclude_thor=True)
 
@@ -80,15 +84,23 @@ def take_render_for_house(house_xml: Path, house_name: str) -> np.ndarray:
     data = mj.MjData(model)
     mj.mj_forward(model, data)
 
-    renderer = MjOpenGLRenderer(model, width=VIEWPORT[0], height=VIEWPORT[1])
-
     cam = mj.MjvCamera()
     mj.mjv_defaultCamera(cam)
     cam.type = mj.mjtCamera.mjCAMERA_FIXED
     cam.fixedcamid = mj.mj_name2id(model, mj.mjtObj.mjOBJ_CAMERA, "main")
 
-    renderer.update(data, camera=cam)
-    pixels = renderer.render()
+    if use_experimental:
+        renderer = NativeClassicRenderer(
+            model, viewport_width=VIEWPORT[0], viewport_height=VIEWPORT[1]
+        )
+        renderer.enable_mode(RenderMode.RGB)
+        renderer.update(data, camera=cam)
+        render_products = renderer.render()
+        pixels = render_products[RenderMode.RGB]
+    else:
+        renderer = MjOpenGLRenderer(model, width=VIEWPORT[0], height=VIEWPORT[1])
+        renderer.update(data, camera=cam)
+        pixels = renderer.render()
 
     img_path = TEST_OUTPUT_DIR / house_name / RENDER_RGB_FILENAME
     img_path.parent.mkdir(exist_ok=True, parents=True)
@@ -131,6 +143,7 @@ def test_house_render(
     saved_data: Any,
     dry_run: bool,
     generate_test_data: bool,
+    experimental: bool,
     dataset: str,
     split: str,
     house_indices: list[int],
@@ -155,7 +168,7 @@ def test_house_render(
     with tqdm(zip(house_indices, house_xmls, house_names), total=len(house_xmls)) as pbar:
         for house_idx, house_xml, house_name in pbar:
             pbar.set_description(house_name)
-            new_house_image = take_render_for_house(house_xml, house_name)
+            new_house_image = take_render_for_house(house_xml, house_name, experimental)
             if generate_test_data:
                 continue
 
