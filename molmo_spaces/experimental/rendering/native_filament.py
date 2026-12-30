@@ -15,7 +15,7 @@ from .base import IRenderer, RenderMode, SimData
 
 SCENE_NAME = "main_scene"
 
-GRAPHICS_APIS: dict[str, int] = {
+GRAPHICS_APIS: dict[str, mjrf.GraphicsApi] = {
     "default": mjrf.GraphicsApi.GRAPHICS_API_DEFAULT,
     "opengl": mjrf.GraphicsApi.GRAPHICS_API_OPENGL,
     "vulkan": mjrf.GraphicsApi.GRAPHICS_API_VULKAN,
@@ -36,7 +36,7 @@ def make_context_config() -> mjrf.ContextConfig:
         raise ValueError(
             f"Invalid MLSPACES_FILAMENT_API='{api_name}', expected one of {sorted(GRAPHICS_APIS)}"
         )
-    config.graphics_api = int(GRAPHICS_APIS[api_name])
+    config.graphics_api = GRAPHICS_APIS[api_name]
     config.software_rendering = os.environ.get("MLSPACES_FILAMENT_SOFTWARE", "0") == "1"
 
     return config
