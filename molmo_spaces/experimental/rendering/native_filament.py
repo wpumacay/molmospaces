@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass, field
 from typing import Any, override
 
@@ -13,6 +14,33 @@ from mujoco.rendering.filament.renderer import View as MjFilamentView
 from .base import IRenderer, RenderMode, SimData
 
 SCENE_NAME = "main_scene"
+
+GRAPHICS_APIS: dict[str, int] = {
+    "default": mjrf.GraphicsApi.GRAPHICS_API_DEFAULT,
+    "opengl": mjrf.GraphicsApi.GRAPHICS_API_OPENGL,
+    "vulkan": mjrf.GraphicsApi.GRAPHICS_API_VULKAN,
+}
+
+
+def make_context_config() -> mjrf.ContextConfig:
+    """Builds the filament context config, allowing overrides from the environment.
+
+    `MLSPACES_FILAMENT_API` selects the graphics API (default|opengl|vulkan), and
+    `MLSPACES_FILAMENT_SOFTWARE=1` forces software rasterization. Both are useful on
+    headless machines (e.g. CI) where no GPU driver is available.
+    """
+    config = mjrf.ContextConfig()
+
+    api_name = os.environ.get("MLSPACES_FILAMENT_API", "default").lower()
+    if api_name not in GRAPHICS_APIS:
+        raise ValueError(
+            f"Invalid MLSPACES_FILAMENT_API='{api_name}', expected one of {sorted(GRAPHICS_APIS)}"
+        )
+    config.graphics_api = int(GRAPHICS_APIS[api_name])
+    config.software_rendering = os.environ.get("MLSPACES_FILAMENT_SOFTWARE", "0") == "1"
+
+    return config
+
 
 RENDER_TARGETS_INFO: dict[RenderMode, tuple[int, mjrf.DrawMode, mjrf.PixelFormat, Any]] = {
     RenderMode.RGB: (
@@ -94,7 +122,15 @@ class NativeFilamentRenderer(IRenderer):
             device_id=device_id,
         )
 
-        render_ctx = mjrf.Context(mjrf.ContextConfig())
+        try:
+            render_ctx = mjrf.Context(make_context_config())
+        except ValueError as exc:
+            raise RuntimeError(
+                "Couldn't create a filament rendering context. This usually means no usable "
+                "graphics driver is available (filament defaults to Vulkan on Linux). Install a "
+                "software driver (e.g. `mesa-vulkan-drivers` for lavapipe), or set "
+                "MLSPACES_FILAMENT_API=opengl / MLSPACES_FILAMENT_SOFTWARE=1 to pick another backend."
+            ) from exc
         render_impl = MjFilamentRenderer(render_ctx)
         model_scene = MjFilamentModelScene(render_ctx, model, render_impl.scene(SCENE_NAME))
 

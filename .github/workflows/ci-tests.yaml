@@ -33,11 +33,18 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg
+          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg \
+            libvulkan1 mesa-vulkan-drivers vulkan-tools
 
       - name: Set MuJoCo rendering backend
         if: runner.os == 'Linux'
-        run: echo "MUJOCO_GL=osmesa" >> $GITHUB_ENV
+        run: |
+          echo "MUJOCO_GL=osmesa" >> $GITHUB_ENV
+          # The Filament renderer defaults to Vulkan on Linux, and GitHub runners
+          # have no GPU; point it at Mesa's software rasterizer (lavapipe).
+          echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json" >> $GITHUB_ENV
+          echo "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json" >> $GITHUB_ENV
+          vulkaninfo --summary || true
 
       - name: Install UV package manager
         uses: astral-sh/setup-uv@v10.4.0
