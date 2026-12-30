@@ -82,6 +82,34 @@ def get_mjv_camera(model: mj.MjModel, camera: int | str | mj.MjvCamera) -> mj.Mj
     return v_camera
 
 
+def convert_segmentation_frame(rgb_buffer: np.ndarray, model: mj.MjModel) -> np.ndarray:
+    # Convert 3-channel uint8 to 1-channel uint32.
+    image3 = rgb_buffer.astype(np.uint32)
+    segimage = image3[:, :, 0] + image3[:, :, 1] * (2**8) + image3[:, :, 2] * (2**16)
+
+    # Find the maximum segment ID in the image to size the output array correctly
+    max_segid = np.max(segimage) if segimage.size > 0 else 0
+
+    # Remap segid to 3-channel (object ID, object type, body ID) triplet.
+    # Seg ID 0 is background -- will be remapped to (-1, -1).
+    segid2output = np.full((max_segid + 1, 3), fill_value=-1, dtype=np.int32)
+
+    visible_geom_ids = [gid for gid in range(model.ngeom)]
+    visible_segids = np.array([gid + 1 for gid in visible_geom_ids], np.int32)
+    visible_objid = np.array(visible_geom_ids, np.int32)
+    visible_objtype = np.full(visible_objid.shape, fill_value=mj.mjtObj.mjOBJ_GEOM, dtype=np.int32)
+    visible_bodyid = model.geom_bodyid[visible_geom_ids].astype(np.int32)
+
+    # Only set values for valid segment IDs that are within bounds
+    valid_mask = (visible_segids >= 0) & (visible_segids < segid2output.shape[0])
+    if np.any(valid_mask):
+        segid2output[visible_segids[valid_mask], 0] = visible_objid[valid_mask]
+        segid2output[visible_segids[valid_mask], 1] = visible_objtype[valid_mask]
+        segid2output[visible_segids[valid_mask], 2] = visible_bodyid[valid_mask]
+
+    return segid2output[segimage]
+
+
 class NativeFilamentRenderer(IRenderer):
     def __init__(
         self,
@@ -197,9 +225,9 @@ class NativeFilamentRenderer(IRenderer):
 
         for r_mode in self._modes:
             if r_mode == RenderMode.SEGMENTATION:
-                i32_rprod = self._rf_data.buffers[r_mode].copy().astype(np.int32)
-                i32_rprod[i32_rprod == self._model.ngeom] = -1
-                render_products[r_mode] = i32_rprod
+                render_products[r_mode] = convert_segmentation_frame(
+                    self._rf_data.buffers[r_mode].copy(), self._model
+                )
             else:
                 render_products[r_mode] = self._rf_data.buffers[r_mode].copy()
 

@@ -13,7 +13,9 @@ from scipy.spatial.transform import Slerp
 
 from molmo_spaces import MOLMO_SPACES_PACKAGED_ASSETS_DIR
 from molmo_spaces.configs.robot_configs import RobotConfigRegistry
-from molmo_spaces.renderer.opengl_rendering import MjOpenGLRenderer
+from molmo_spaces.experimental.rendering.base import RenderMode
+from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
+from molmo_spaces.experimental.rendering.native_filament import NativeFilamentRenderer
 from molmo_spaces.robots.robot_views.abstract import GripperGroup
 from molmo_spaces.tests.utils import push_kinematics_results_to_wandb
 from molmo_spaces.utils.spatial import get_pose_diff_pq
@@ -100,7 +102,7 @@ IK_EXPECTED_TARGET_POSES: dict[str, list[EEPoseTarget]] = {
         ("i2rt_yam",),
     ],
 )
-def test_robot_ik(ik_hold: bool, robot_id: str):
+def test_robot_ik(ik_hold: bool, robot_id: str, filament: bool):
     if robot_id not in IK_EXPECTED_TARGET_POSES:
         return
 
@@ -165,7 +167,10 @@ def test_robot_ik(ik_hold: bool, robot_id: str):
     model: mj.MjModel = spec.compile()
     data = mj.MjData(model)
 
-    renderer = MjOpenGLRenderer(model, width=800, height=600)
+    if filament:
+        renderer = NativeFilamentRenderer(model, viewport_width=800, viewport_height=600)
+    else:
+        renderer = NativeClassicRenderer(model, viewport_width=800, viewport_height=600)
 
     mj.mj_forward(model, data)
 
@@ -244,7 +249,9 @@ def test_robot_ik(ik_hold: bool, robot_id: str):
                 step_count += 1
 
             renderer.update(data)
-            pixels = renderer.render()
+            renderer.enable_mode(RenderMode.RGB)
+            render_products = renderer.render()
+            pixels = render_products[RenderMode.RGB]
             writer.write(pixels)
 
             ee_pose = robot_view.base.pose @ gripper_movegroup.leaf_frame_to_robot
