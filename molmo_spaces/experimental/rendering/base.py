@@ -12,6 +12,7 @@ class RenderMode(StrEnum):
     RGB = "rgb"
     DEPTH = "depth"
     SEGMENTATION = "segmentation"
+    SEGMENTATION_COLOR = "segmentation_color"
 
 
 type SimData = mj.MjData | mjbatch.Batch | mjw.Data

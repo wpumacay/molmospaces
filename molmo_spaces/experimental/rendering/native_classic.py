@@ -107,6 +107,12 @@ class NativeClassicRenderer(IRenderer):
                 case RenderMode.SEGMENTATION:
                     self._renderer_impl.enable_segmentation_rendering()
                     r_product = self._renderer_impl.render()
+                case RenderMode.SEGMENTATION_COLOR:
+                    self._renderer_impl.disable_depth_rendering()
+                    self._renderer_impl.disable_segmentation_rendering()
+                    self._renderer_impl.scene.flags[mj.mjtRndFlag.mjRND_SEGMENT] = True
+                    self._renderer_impl.scene.flags[mj.mjtRndFlag.mjRND_IDCOLOR] = False
+                    r_product = self._renderer_impl.render()
 
             if r_product is not None:
                 render_products[r_mode] = r_product
@@ -149,6 +155,7 @@ if __name__ == "__main__":
         renderer.update(data)
 
         render_products = renderer.render()
-        if args.mode == RenderMode.RGB:
-            pil_image = Image.fromarray(render_products[args.mode])
-            pil_image.save(f"render_classic_{args.model.stem}.png")
+        r_prod = render_products[args.mode]
+        if args.mode in (RenderMode.RGB, RenderMode.SEGMENTATION_COLOR):
+            pil_image = Image.fromarray(r_prod)
+            pil_image.save(f"render_classic_{args.mode.value}_{args.model.stem}.png")

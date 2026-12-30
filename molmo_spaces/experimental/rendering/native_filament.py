@@ -33,6 +33,12 @@ RENDER_TARGETS_INFO: dict[RenderMode, tuple[int, mjrf.DrawMode, mjrf.PixelFormat
         mjrf.PixelFormat.PIXEL_FORMAT_RGB8,
         np.uint8,
     ),
+    RenderMode.SEGMENTATION_COLOR: (
+        3,
+        mjrf.DrawMode.DRAW_MODE_SEGMENTATION_BY_COLOR,
+        mjrf.PixelFormat.PIXEL_FORMAT_RGB8,
+        np.uint8,
+    ),
 }
 
 
@@ -44,7 +50,6 @@ class RenderData:
     height: int
     views: dict[RenderMode, MjFilamentView] = field(default_factory=dict)
     buffers: dict[RenderMode, np.ndarray] = field(default_factory=dict)
-    vcamera: mj.MjvCamera | None = None
     glcamera: mj.MjvGLCamera | None = None
 
     def __post_init__(self) -> None:
@@ -104,7 +109,12 @@ class NativeFilamentRenderer(IRenderer):
         self._simdata: SimData | None = None
         self._mjvoption: mj.MjvOption | None = None
 
-        for r_mode in (RenderMode.RGB, RenderMode.DEPTH, RenderMode.SEGMENTATION):
+        for r_mode in (
+            RenderMode.RGB,
+            RenderMode.DEPTH,
+            RenderMode.SEGMENTATION,
+            RenderMode.SEGMENTATION_COLOR,
+        ):
             pix_format = RENDER_TARGETS_INFO[r_mode][2]
             render_impl.target(r_mode.value, self._rf_data.buffers[r_mode], pixel_format=pix_format)
 
@@ -160,7 +170,7 @@ class NativeFilamentRenderer(IRenderer):
 
     @override
     def render(self) -> dict[RenderMode, np.ndarray]:
-        if self._rf_data.vcamera is None:
+        if self._rf_data.glcamera is None:
             return {}
         if self._simdata is None:
             return {}
@@ -186,7 +196,12 @@ class NativeFilamentRenderer(IRenderer):
         self._rf_data.renderer.render(views)
 
         for r_mode in self._modes:
-            render_products[r_mode] = self._rf_data.buffers[r_mode].copy()
+            if r_mode == RenderMode.SEGMENTATION:
+                i32_rprod = self._rf_data.buffers[r_mode].copy().astype(np.int32)
+                i32_rprod[i32_rprod == self._model.ngeom] = -1
+                render_products[r_mode] = i32_rprod
+            else:
+                render_products[r_mode] = self._rf_data.buffers[r_mode].copy()
 
         return render_products
 
@@ -228,6 +243,6 @@ if __name__ == "__main__":
 
         render_products = renderer.render()
         r_prod = render_products[args.mode]
-        if args.mode in (RenderMode.RGB, RenderMode.SEGMENTATION):
+        if args.mode in (RenderMode.RGB, RenderMode.SEGMENTATION_COLOR):
             pil_image = Image.fromarray(r_prod)
             pil_image.save(f"render_filament_{args.mode.value}_{args.model.stem}.png")
