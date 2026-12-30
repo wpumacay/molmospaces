@@ -53,6 +53,7 @@ class IRenderer(abc.ABC):
         data: SimData,
         camera: int | str | mj.MjvCamera = -1,
         option: mj.MjvOption | None = None,
+        **kwargs,
     ) -> None: ...
 
     @abc.abstractmethod

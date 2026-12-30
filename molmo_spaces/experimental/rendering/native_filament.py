@@ -45,6 +45,7 @@ class RenderData:
     views: dict[RenderMode, MjFilamentView] = field(default_factory=dict)
     buffers: dict[RenderMode, np.ndarray] = field(default_factory=dict)
     vcamera: mj.MjvCamera | None = None
+    glcamera: mj.MjvGLCamera | None = None
 
     def __post_init__(self) -> None:
         for r_mode, (n_channels, _, _, dtype) in RENDER_TARGETS_INFO.items():
@@ -124,11 +125,14 @@ class NativeFilamentRenderer(IRenderer):
         data: SimData,
         camera: int | str | mj.MjvCamera = -1,
         option: mj.MjvOption | None = None,
+        **kwargs,
     ) -> None:
-        self._rf_data.vcamera = get_mjv_camera(self._model, camera)
+        v_camera = get_mjv_camera(self._model, camera)
+
         match data:
             case mj.MjData():
                 self._rf_data.model_scene.update(data)
+                self._rf_data.glcamera = mj.mjv_camera2GLCamera(self._model, data, v_camera)
                 self._simdata = data
                 self._mjvoption = option
             case mjbatch.Batch():
@@ -147,6 +151,13 @@ class NativeFilamentRenderer(IRenderer):
                     "Haven't defined how to handle update() when using mjwarp sim Data"
                 )
 
+        if (cam_pos := kwargs.get("cam_pos")) is not None:
+            self._rf_data.glcamera.pos = cam_pos
+        if (cam_forward := kwargs.get("cam_forward")) is not None:
+            self._rf_data.glcamera.forward = cam_forward
+        if (cam_up := kwargs.get("cam_up")) is not None:
+            self._rf_data.glcamera.up = cam_up
+
     @override
     def render(self) -> dict[RenderMode, np.ndarray]:
         if self._rf_data.vcamera is None:
@@ -163,9 +174,7 @@ class NativeFilamentRenderer(IRenderer):
                     r_view = MjFilamentView(
                         scene=SCENE_NAME,
                         target=r_mode.value,
-                        camera=mj.mjv_camera2GLCamera(
-                            self._model, self._simdata, self._rf_data.vcamera
-                        ),
+                        camera=self._rf_data.glcamera,
                         draw_mode=RENDER_TARGETS_INFO[r_mode][1],
                     )
                     views.append(r_view)

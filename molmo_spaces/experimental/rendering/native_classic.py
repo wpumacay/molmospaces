@@ -59,6 +59,7 @@ class NativeClassicRenderer(IRenderer):
         data: SimData,
         camera: int | str | mj.MjvCamera = -1,
         option: mj.MjvOption | None = None,
+        **kwargs,
     ) -> None:
         match data:
             case mj.MjData():
@@ -78,6 +79,15 @@ class NativeClassicRenderer(IRenderer):
                 raise NotImplementedError(
                     "Haven't defined how to handle update() when using mjwarp sim Data"
                 )
+
+        for v_camera in self._renderer_impl.scene.camera:
+            assert isinstance(v_camera, mj.MjvGLCamera)
+            if (cam_pos := kwargs.get("cam_pos")) is not None:
+                v_camera.pos = cam_pos
+            if (cam_forward := kwargs.get("cam_forward")) is not None:
+                v_camera.forward = cam_forward
+            if (cam_up := kwargs.get("cam_up")) is not None:
+                v_camera.up = cam_up
 
     @override
     def render(self) -> dict[RenderMode, np.ndarray]:

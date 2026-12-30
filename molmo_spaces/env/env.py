@@ -22,9 +22,9 @@ from molmo_spaces.env.data_views import (
     MlSpacesObject,
     create_mlspaces_body,
 )
-from molmo_spaces.renderer.abstract_renderer import MjAbstractRenderer
-from molmo_spaces.renderer.filament_rendering import MjFilamentRenderer
-from molmo_spaces.renderer.opengl_rendering import MjOpenGLRenderer
+from molmo_spaces.experimental.rendering.base import IRenderer, RenderMode
+from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
+from molmo_spaces.experimental.rendering.native_filament import NativeFilamentRenderer
 from molmo_spaces.robots.abstract import Robot
 from molmo_spaces.utils.mp_logging import _human_log_level_to_int
 from molmo_spaces.utils.rendering_utils import get_geom_seg_mask
@@ -44,7 +44,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 log.setLevel(logging.DEBUG)
 
-HAS_FILAMENT: bool = getattr(mj, "mjRENDERER", "classic") == "filament"
 DEFAULT_RENDERER_RESOLUTION = (640, 480)
 
 
@@ -165,7 +164,7 @@ class CPUMujocoEnv(BaseMujocoEnv):
         self._robots: list[Robot] = []
         self._executor = None
 
-        self._renderer: MjAbstractRenderer | None = None
+        self._renderer: IRenderer | None = None
         # Per-(height, width) plain mujoco.Renderer pool, used by the MJCF
         # camera path (see render_rgb_frame) and by FisheyeRenderer, which is
         # written against mujoco.Renderer's update_scene/render/scene API.
@@ -190,6 +189,9 @@ class CPUMujocoEnv(BaseMujocoEnv):
         log.setLevel(_human_log_level_to_int(exp_config.log_level))
 
         if mj_model is not None:
+            assert mj_base_scene_path, (
+                "If no 'mjmodel' given, an xml path with 'mj_base_scene_path' must be given"
+            )
             self._initialize_with_model(mj_model, mj_base_scene_path)
 
     def _initialize_with_model(
@@ -272,16 +274,12 @@ class CPUMujocoEnv(BaseMujocoEnv):
             om.clear()
         self.object_managers = [ObjectManager(self, idx) for idx in range(len(self._mj_datas))]
 
-    def _create_renderer(self, width: int, height: int) -> MjAbstractRenderer | None:
-        """The renderer `_render_frame` draws with. A subclass that renders
-        through another path (G1CPUMujocoEnv's per-camera mujoco.Renderer pool
-        and fisheye composite) returns None here and overrides the render_*
-        methods."""
-        if HAS_FILAMENT:
-            log.info("Using MuJoCo renderer: filament")
-            return MjFilamentRenderer(model=self.mj_model, width=width, height=height)
-        log.info("Using MuJoCo renderer: classic")
-        return MjOpenGLRenderer(model=self.mj_model, width=width, height=height)
+    def _create_renderer(self, width: int, height: int) -> IRenderer:
+        # TODO(wilbert): make sure the G1CPUMujocoEnv overrides this method correctly
+        if self.config.use_filament:
+            return NativeFilamentRenderer(self.mj_model, width, height)
+        else:
+            return NativeClassicRenderer(self.mj_model, width, height)
 
     # ---- plain mujoco.Renderer pool (MJCF camera + fisheye path) ----
 
@@ -349,24 +347,19 @@ class CPUMujocoEnv(BaseMujocoEnv):
         cam = mj.MjvCamera()
         cam.type = mj.mjtCamera.mjCAMERA_FREE
 
-        self._renderer.update(self.current_data, cam)
+        self._renderer.update(self.current_data, cam, cam_pos=pos, cam_forward=forward, cam_up=up)
 
-        for camera in self._renderer.scene.camera:  # the for loop is necessary!
-            camera: mj.MjvGLCamera
-            camera.pos = pos
-            camera.forward = forward
-            camera.up = up
-
+        r_mode = RenderMode.RGB
         if segmentation:
-            self._renderer.enable_segmentation_rendering()
-            frame = self._renderer.render()
-            self._renderer.disable_segmentation_rendering()
+            r_mode = RenderMode.SEGMENTATION
         elif depth:
-            self._renderer.enable_depth_rendering()
-            frame = self._renderer.render()
-            self._renderer.disable_depth_rendering()
-        else:
-            frame = self._renderer.render()
+            r_mode = RenderMode.DEPTH
+        self._renderer.enable_mode(r_mode)
+
+        render_products = self._renderer.render()
+        frame = render_products[r_mode]
+
+        self._renderer.reset()
 
         self.mj_model.vis.global_.fovy = prev_fov  # set global fov back
         return frame
@@ -854,7 +847,6 @@ class CPUMujocoEnv(BaseMujocoEnv):
                     agent_radius=agent_radius,
                     px_per_m=px_per_m,
                     device_id=None,
-                    use_filament=HAS_FILAMENT,
                 )
                 thormap.save(precomputed_map.resolve().as_posix())
                 precomputed_map_symlink.symlink_to(precomputed_map)
@@ -881,7 +873,6 @@ class CPUMujocoEnv(BaseMujocoEnv):
                     px_per_m=px_per_m,
                     agent_radius=agent_radius,
                     device_id=None,
-                    use_filament=HAS_FILAMENT,
                 )
                 thormap.save(precomputed_map.resolve().as_posix())
                 precomputed_map_symlink.symlink_to(precomputed_map)

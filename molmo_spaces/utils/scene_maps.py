@@ -12,10 +12,8 @@ import numpy as np
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from molmo_spaces.experimental.rendering.base import IRenderer, RenderMode
+from molmo_spaces.experimental.rendering.base import RenderMode
 from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
-from molmo_spaces.renderer.filament_rendering import MjFilamentRenderer
-from molmo_spaces.renderer.opengl_rendering import MjOpenGLRenderer
 from molmo_spaces.utils.linalg_utils import homogenize, inverse_homogeneous_matrix, single_or_batch
 from molmo_spaces.utils.mj_model_and_data_utils import geom_aabb
 
@@ -26,33 +24,6 @@ log = logging.getLogger(__name__)
 # utils/scene_maps_aabb.AABBMap. Which one an experiment gets, and how many
 # maps an env caches, are configuration -- see BaseMujocoTaskSamplerConfig's
 # occupancy_map_impl and occupancy_map_cache_size.
-
-
-def _get_renderer(
-    model: mj.MjModel,
-    width: int,
-    height: int,
-    device_id: int | None = None,
-    use_filament: bool = False,
-) -> MjOpenGLRenderer | MjFilamentRenderer:
-    if use_filament:
-        return MjFilamentRenderer(model, height=height, width=width)
-    else:
-        return MjOpenGLRenderer(model, height=height, width=width, device_id=device_id)
-
-
-def _get_experimental_renderer(
-    model: mj.MjModel,
-    width: int,
-    height: int,
-    device_id: int | None = None,
-    use_filament: bool = False,
-) -> IRenderer:
-    if use_filament:
-        # TODO(wilbert): use the filament wrapper here once it's implemented
-        return NativeClassicRenderer(model, width, height, device_id=device_id)
-    else:
-        return NativeClassicRenderer(model, width, height, device_id=device_id)
 
 
 def _delete_blacklisted_bodies(spec: mj.MjSpec) -> int:
@@ -280,7 +251,7 @@ class THORMap:
         kernel = np.ones((3, 3), np.uint8)  # Define a 5x5 kernel
         m = freespace_mask
         m = cv2.erode(m, kernel, iterations=1)
-        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(m.astype(np.uint8))
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8))
         areas = stats[1:, cv2.CC_STAT_AREA]
         largest_label = (
             np.argsort(areas)[-1] + 1
@@ -290,7 +261,7 @@ class THORMap:
         m = cv2.dilate(m, kernel, iterations=1)
 
         # occupied: 255, free: 0
-        freespace_mask = ~m
+        freespace_mask = ~m  # ty: ignore
         return freespace_mask
 
     def save_map(self, path):
@@ -481,6 +452,9 @@ class ProcTHORMap(THORMap):
         return self.pos_px_to_m(free_points_px)
 
     def get_free_points_by_room(self, room_key: str) -> np.ndarray:
+        assert self.room_names_to_id, "'self.room_names_to_id' should be valid by now"
+        assert room_key in self.room_names_to_id, f"Room key '{room_key}' not found"
+
         room_id = self.room_names_to_id[room_key]
         free_points_px = np.argwhere(self.occupancy)
         free_points_px = free_points_px[
@@ -658,11 +632,13 @@ class ProcTHORMap(THORMap):
             metadata.add_text("room_ids_to_name", json.dumps(self.room_ids_to_name))
             all_img.save(path, pnginfo=metadata)
         elif path.endswith(".npz"):
+            # TODO(wilbert): seems we shouldn't send a dict to be saved in a .npz file, maybe this
+            # section of code is not used at all
             np.savez(
                 path,
                 occupancy=self.occupancy,
                 room_map=self.room_map,
-                room_ids_to_name=self.room_ids_to_name,
+                room_ids_to_name=self.room_ids_to_name,  # ty: ignore
                 world_to_map=self.world_to_map,
                 map_to_world=self.map_to_world,
                 px_per_m=self.px_per_m,
@@ -765,8 +741,6 @@ class ProcTHORMap(THORMap):
         px_per_m: int = 100,
         data: mj.MjData | None = None,
         device_id: int | None = None,
-        use_filament: bool = False,
-        use_experimental: bool = True,
     ) -> ProcTHORMap:
         """
         Generate a ProcTHORMap from a MuJoCo model with the open door path cleared.
@@ -900,36 +874,29 @@ class ProcTHORMap(THORMap):
             w = round(px_per_m * aabb_size[1])
             effective_px = h / aabb_size[0]
 
-            if use_experimental:
-                del model, data
+            del model, data
 
-                spec = mj.MjSpec.from_file(model_path)
-                spec.visual.global_.offwidth = w
-                spec.visual.global_.offheight = h
+            spec = mj.MjSpec.from_file(model_path)
+            spec.visual.global_.offwidth = w
+            spec.visual.global_.offheight = h
 
-                model, data = cls.safe_model_data(spec, None)
-                renderer = _get_experimental_renderer(
-                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
-                )
-            else:
-                renderer = _get_renderer(
-                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
-                )
+            model, data = cls.safe_model_data(spec, None)
+            renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
+
             assert data is not None
             renderer.update(data, cam)
+            # TODO(wilbert): this works for now, but we should just allow to pass camera parameters
+            # directly when doing the .update() call; even just not pass a MjvCamera, but pass the
+            # camera transform and parameters instead, which would be more elegant and general
             for camera in renderer.scene.camera:
                 camera: mj.MjvGLCamera
                 camera.orthographic = 1
                 camera.frustum_bottom = -aabb_size[0] / 2
                 camera.frustum_top = aabb_size[0] / 2
 
-            if isinstance(renderer, MjOpenGLRenderer | MjFilamentRenderer):
-                renderer.enable_segmentation_rendering()
-                seg = renderer.render()
-            elif isinstance(renderer, NativeClassicRenderer):
-                renderer.enable_mode(RenderMode.SEGMENTATION)
-                render_products = renderer.render()
-                seg = render_products[RenderMode.SEGMENTATION]
+            renderer.enable_mode(RenderMode.SEGMENTATION)
+            render_products = renderer.render()
+            seg = render_products[RenderMode.SEGMENTATION]
 
             seg_geom = seg[..., 0]
             # seg_body = seg[..., 2]
@@ -1031,8 +998,6 @@ class ProcTHORMap(THORMap):
             map_to_world=map_to_world,
             px_per_m=px_per_m,
         )
-        # Optionally, store the original (base) occupancy map for reference.
-        instance.occupancy_base = occ_map_5
 
         # Explicitly delete temporary MuJoCo objects before garbage collection
         # These were created for map generation and are no longer needed
@@ -1069,8 +1034,6 @@ class iTHORMap(ProcTHORMap):
         px_per_m: int = 100,
         data: mj.MjData | None = None,
         device_id: int | None = None,
-        use_filament: bool = False,
-        use_experimental: bool = True,
     ) -> iTHORMap:
         # We make two passes of spec/model loading:
         #  1. determine which objects are more than 1.5m above the floor
@@ -1169,15 +1132,10 @@ class iTHORMap(ProcTHORMap):
             cam.orthographic = 1
             h, w = round(px_per_m * aabb_size[0]), round(px_per_m * aabb_size[1])
             px_per_m = h / aabb_size[0]  # recompute to account for rounding
-            if use_experimental:
-                renderer = _get_experimental_renderer(
-                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
-                )
-            else:
-                renderer = _get_renderer(
-                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
-                )
+            renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
             renderer.update(data, cam)
+            # TODO(wilbert): same here, should just allow to pass camera parameters instead of an
+            # MjvCamera and then having to tweak that camera outside like we do here
             for camera in renderer.scene.camera:
                 camera: mj.MjvGLCamera
                 camera.orthographic = 1
@@ -1190,14 +1148,7 @@ class iTHORMap(ProcTHORMap):
             )
             w, h = model.cam_resolution[cam_model.id]
             px_per_m = h / cam_model.fovy.item()
-            if use_experimental:
-                renderer = _get_experimental_renderer(
-                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
-                )
-            else:
-                renderer = _get_renderer(
-                    model, width=w, height=h, device_id=device_id, use_filament=use_filament
-                )
+            renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
             renderer.update(data, camera)
 
         cam_to_world = np.eye(4)
@@ -1208,13 +1159,9 @@ class iTHORMap(ProcTHORMap):
         )
         assert np.allclose(cam_to_world[:3, 2], [0, 0, 1]), "Camera must be pointing straight down"
 
-        if isinstance(renderer, MjOpenGLRenderer | MjFilamentRenderer):
-            renderer.enable_segmentation_rendering()
-            seg = renderer.render()[..., 0]
-        elif isinstance(renderer, NativeClassicRenderer):
-            renderer.enable_mode(RenderMode.SEGMENTATION)
-            render_products = renderer.render()
-            seg = render_products[RenderMode.SEGMENTATION][..., 0]
+        renderer.enable_mode(RenderMode.SEGMENTATION)
+        render_products = renderer.render()
+        seg = render_products[RenderMode.SEGMENTATION][..., 0]
         renderer.close()
 
         # Assemble occumancy map from segmentation
