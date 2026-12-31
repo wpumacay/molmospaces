@@ -21,7 +21,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest]
-        python-version: [3.11]
+        python-version: [3.12]
 
     runs-on: ${{ matrix.os }}
 
@@ -33,11 +33,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg
+          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg mesa-vulkan-drivers libvulkan1 vulkan-tools mesa-utils xvfb
 
-      - name: Set MuJoCo rendering backend
+      - name: Checking graphics setup
         if: runner.os == 'Linux'
-        run: echo "MUJOCO_GL=osmesa" >> $GITHUB_ENV
+        run: |
+          vulkaninfo --summary
+          xvfb-run glxinfo | grep "OpenGL renderer"
 
       - name: Install UV package manager
         uses: astral-sh/setup-uv@v10.4.0
@@ -52,44 +54,68 @@ jobs:
       - name: Install MolmoSpaces
         run: |
           source .venv/bin/activate
-          uv pip install --no-cache -e .[dev,mujoco,g1_humanoid,torch-cpu]
+          uv pip install --no-cache -e .[dev,g1_humanoid,torch-cpu]
+          echo "MLSPACES_ASSETS_DIR=$(pwd)/assets" >> $GITHUB_ENV
+          python -m molmo_spaces.molmo_spaces_constants
 
       - name: Run robots kinematics test
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_robot_kinematics.py --ik-hold --push-wandb
+          pytest molmo_spaces/tests/test_robot_kinematics.py --ik-hold --push-wandb --filament
 
       - name: Run renderer test
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_renderer.py --push-wandb
+          MUJOCO_GL=osmesa pytest molmo_spaces/tests/test_renderer.py --push-wandb
+          pytest molmo_spaces/tests/test_renderer.py --push-wandb --filament
 
       - name: Run scenemaps test
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_scenemaps.py --push-wandb
+          MUJOCO_GL=osmesa pytest molmo_spaces/tests/test_scenemaps.py --push-wandb
+          # pytest molmo_spaces/tests/test_scenemaps.py --push-wandb --filament
 
       - name: Run datagen test for franka-droid pick task
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_datagen_franka_pick.py --num-workers 2 --push-wandb
+          pytest molmo_spaces/tests/test_datagen_franka_pick.py --num-workers 2 --push-wandb --log error --filament
 
       - name: Run datagen test for franka-droid pick-and-place task
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_datagen_franka_pick_and_place.py --num-workers 2 --push-wandb
+          pytest molmo_spaces/tests/test_datagen_franka_pick_and_place.py --num-workers 2 --push-wandb --log error --filament
 
       - name: Run houses stability tests
         run: |
           source .venv/bin/activate
           pytest molmo_spaces/tests/test_houses_stability.py --num-workers 2
+
+  ruff-checks:
+    timeout-minutes: 60
+    # Job id kept as `ruff-checks` -- required by main's branch protection status
+    # checks. Runs the exact same hooks (and pinned tool versions) as
+    # `.pre-commit-config.yaml` via `pre-commit/action`, so CI can never drift
+    # from what runs locally.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: pre-commit/action@v3.0.1
+        env:
+          SKIP: ty-check,pyupgrade

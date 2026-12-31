@@ -73,3 +73,6 @@ coverage.json
 htmlcov/
 
 /references
+/fiddle
+
+/*.mp4
