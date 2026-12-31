@@ -25,14 +25,17 @@ def get_success_counts_from_run(results_path: Path, house_id: int) -> tuple[int,
     return n_success, n_total
 
 
-def push_datagen_results_to_wandb(results_path: Path, house_indices: list[int]) -> list[float]:
+def push_datagen_results_to_wandb(
+    results_path: Path, house_indices: list[int], is_filament: bool = False
+) -> list[float]:
     success_rates: list[float] = []
     if not results_path.is_dir():
         print(f"[ERROR]: the given results folder @ {results_path} doesn't exist")
         return success_rates
 
     DATETIME_NOW = datetime.datetime.now().strftime("%m%d%y-%H:%M:%S")
-    run_name = f"datagen-ci-{DATETIME_NOW}-{results_path.stem.replace('_', '-')}"
+    run_variant = "filament" if is_filament else "classic"
+    run_name = f"datagen-ci-{DATETIME_NOW}-{results_path.stem.replace('_', '-')}-{run_variant}"
 
     with wandb.init(project=WANDB_PROJECT_NAME, name=run_name) as run:
         for house_idx in house_indices:

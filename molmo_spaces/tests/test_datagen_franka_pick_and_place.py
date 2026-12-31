@@ -53,12 +53,16 @@ class FrankaDroidPickAndPlaceTestConfig(PickAndPlaceDataGenConfig):
 @pytest.mark.parametrize(
     ["split", "house"], [(split, idx) for split, idx in zip(TEST_HOUSES_SPLIT, TEST_HOUSES_INDICES)]
 )
-def test_datagen_franka_droid_pick_and_place(num_workers: int, log: str, split: str, house: int):
+def test_datagen_franka_droid_pick_and_place(
+    num_workers: int, log: str, split: str, house: int, filament: bool, experimental: bool
+):
     exp_config = FrankaDroidPickAndPlaceTestConfig()
     exp_config.num_workers = num_workers
     exp_config.data_split = split
     exp_config.task_sampler_config.house_inds = [house]
     exp_config.log_level = log
+    exp_config.use_filament = filament
+    exp_config.use_experimental = experimental
 
     runner = ParallelRolloutRunner(exp_config)
     runner.logger.setLevel(_human_log_level_to_int(exp_config.log_level))
@@ -81,6 +85,7 @@ def test_datagen_franka_droid_pick_and_place(num_workers: int, log: str, split: 
 def setup_fn(pytestconfig):
     capture_manager = pytestconfig.pluginmanager.getplugin("capturemanager")
     push_wandb = pytestconfig.getoption("--push-wandb")
+    filament = pytestconfig.getoption("--filament")
     if push_wandb and not os.environ.get("WANDB_API_KEY"):
         warnings.warn(
             "--push-wandb was given but WANDB_API_KEY is not set (e.g. PR from a fork); "
@@ -96,7 +101,9 @@ def setup_fn(pytestconfig):
 
     if push_wandb:
         capture_manager.suspend_global_capture(in_=True)
-        success_rates = push_datagen_results_to_wandb(TEST_OUTPUT_DIR, TEST_HOUSES_INDICES)
+        success_rates = push_datagen_results_to_wandb(
+            TEST_OUTPUT_DIR, TEST_HOUSES_INDICES, filament
+        )
 
         for idx, house_id in enumerate(TEST_HOUSES_INDICES):
             print(f"Success-rate(house-{house_id}) = {success_rates[idx] * 100} %")
