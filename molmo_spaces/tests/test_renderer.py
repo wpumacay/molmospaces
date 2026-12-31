@@ -215,7 +215,8 @@ def setup_fn(pytestconfig):
         saved_data = np.load(TEST_GENERATED_DATA, allow_pickle=True)
 
         DATETIME_NOW = datetime.now().strftime("%m%d%y-%H:%M:%S")
-        run_name = f"datagen-ci-{DATETIME_NOW}-renderer"
+        run_variant = "filament" if filament else "classic"
+        run_name = f"datagen-ci-{DATETIME_NOW}-renderer-{run_variant}"
         with wandb.init(project=WANDB_PROJECT_NAME, name=run_name) as run:
             for dataset, split, house_indices in HOUSE_RENDER_TEST_CASES:
                 expected_images_classic, expected_images_filament, indices_reverse_map = (

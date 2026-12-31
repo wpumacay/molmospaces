@@ -14,6 +14,7 @@ from PIL.PngImagePlugin import PngInfo
 
 from molmo_spaces.experimental.rendering.base import RenderMode
 from molmo_spaces.experimental.rendering.native_classic import NativeClassicRenderer
+from molmo_spaces.experimental.rendering.native_filament import NativeFilamentRenderer
 from molmo_spaces.utils.linalg_utils import homogenize, inverse_homogeneous_matrix, single_or_batch
 from molmo_spaces.utils.mj_model_and_data_utils import geom_aabb
 
@@ -741,6 +742,7 @@ class ProcTHORMap(THORMap):
         px_per_m: int = 100,
         data: mj.MjData | None = None,
         device_id: int | None = None,
+        use_filament: bool = False,
     ) -> ProcTHORMap:
         """
         Generate a ProcTHORMap from a MuJoCo model with the open door path cleared.
@@ -881,18 +883,18 @@ class ProcTHORMap(THORMap):
             spec.visual.global_.offheight = h
 
             model, data = cls.safe_model_data(spec, None)
-            renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
+            if use_filament:
+                renderer = NativeFilamentRenderer(model, w, h, device_id=device_id)
+            else:
+                renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
 
             assert data is not None
-            renderer.update(data, cam)
-            # TODO(wilbert): this works for now, but we should just allow to pass camera parameters
-            # directly when doing the .update() call; even just not pass a MjvCamera, but pass the
-            # camera transform and parameters instead, which would be more elegant and general
-            for camera in renderer.scene.camera:
-                camera: mj.MjvGLCamera
-                camera.orthographic = 1
-                camera.frustum_bottom = -aabb_size[0] / 2
-                camera.frustum_top = aabb_size[0] / 2
+            cam_args = dict(
+                cam_orthographic=True,
+                cam_frustum_bottom=-aabb_size[0] / 2,
+                cam_frustum_top=aabb_size[0] / 2,
+            )
+            renderer.update(data, cam, None, **cam_args)
 
             renderer.enable_mode(RenderMode.SEGMENTATION)
             render_products = renderer.render()
@@ -904,12 +906,10 @@ class ProcTHORMap(THORMap):
             if cam_distance == 5.0:
                 # Extract camera-to-world transformation from the first camera in the scene.
                 cam_to_world = np.eye(4)
-                cam_to_world[:3, 3] = renderer.scene.camera[0].pos
-                camera_x_ax = np.cross(
-                    renderer.scene.camera[0].up, -renderer.scene.camera[0].forward
-                )
+                cam_to_world[:3, 3] = renderer.camera.pos
+                camera_x_ax = np.cross(renderer.camera.up, -renderer.camera.forward)
                 cam_to_world[:3, :3] = np.column_stack(
-                    (camera_x_ax, renderer.scene.camera[0].up, -renderer.scene.camera[0].forward)
+                    (camera_x_ax, renderer.camera.up, -renderer.camera.forward)
                 )
                 assert np.allclose(cam_to_world[:3, 2], [0, 0, 1]), (
                     "Camera must be pointing straight down"
@@ -1034,6 +1034,7 @@ class iTHORMap(ProcTHORMap):
         px_per_m: int = 100,
         data: mj.MjData | None = None,
         device_id: int | None = None,
+        use_filament: bool = False,
     ) -> iTHORMap:
         # We make two passes of spec/model loading:
         #  1. determine which objects are more than 1.5m above the floor
@@ -1132,15 +1133,16 @@ class iTHORMap(ProcTHORMap):
             cam.orthographic = 1
             h, w = round(px_per_m * aabb_size[0]), round(px_per_m * aabb_size[1])
             px_per_m = h / aabb_size[0]  # recompute to account for rounding
-            renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
-            renderer.update(data, cam)
-            # TODO(wilbert): same here, should just allow to pass camera parameters instead of an
-            # MjvCamera and then having to tweak that camera outside like we do here
-            for camera in renderer.scene.camera:
-                camera: mj.MjvGLCamera
-                camera.orthographic = 1
-                camera.frustum_bottom = -aabb_size[0] / 2
-                camera.frustum_top = aabb_size[0] / 2
+            if use_filament:
+                renderer = NativeFilamentRenderer(model, w, h, device_id=device_id)
+            else:
+                renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
+            cam_args = dict(
+                cam_orthographic=True,
+                cam_frustum_bottom=-aabb_size[0] / 2,
+                cam_frustum_top=aabb_size[0] / 2,
+            )
+            renderer.update(data, cam, None, **cam_args)
         else:
             cam_model = model.cam(camera)
             assert model.cam_projection[cam_model.id] == mj.mjtProjection.mjPROJ_ORTHOGRAPHIC, (
@@ -1148,14 +1150,17 @@ class iTHORMap(ProcTHORMap):
             )
             w, h = model.cam_resolution[cam_model.id]
             px_per_m = h / cam_model.fovy.item()
-            renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
+            if use_filament:
+                renderer = NativeFilamentRenderer(model, w, h, device_id=device_id)
+            else:
+                renderer = NativeClassicRenderer(model, w, h, device_id=device_id)
             renderer.update(data, camera)
 
         cam_to_world = np.eye(4)
-        cam_to_world[:3, 3] = renderer.scene.camera[0].pos
-        camera_x_ax = np.cross(renderer.scene.camera[0].up, -renderer.scene.camera[0].forward)
+        cam_to_world[:3, 3] = renderer.camera.pos
+        camera_x_ax = np.cross(renderer.camera.up, -renderer.camera.forward)
         cam_to_world[:3, :3] = np.column_stack(
-            (camera_x_ax, renderer.scene.camera[0].up, -renderer.scene.camera[0].forward)
+            (camera_x_ax, renderer.camera.up, -renderer.camera.forward)
         )
         assert np.allclose(cam_to_world[:3, 2], [0, 0, 1]), "Camera must be pointing straight down"
 

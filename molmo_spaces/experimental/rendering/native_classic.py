@@ -50,6 +50,11 @@ class NativeClassicRenderer(IRenderer):
         return self._renderer_impl.scene
 
     @override
+    @property
+    def camera(self) -> mj.MjvGLCamera:
+        return self._renderer_impl.scene.camera[0]
+
+    @override
     def reset(self) -> None:
         self._modes.clear()
 
@@ -88,6 +93,12 @@ class NativeClassicRenderer(IRenderer):
                 v_camera.forward = cam_forward
             if (cam_up := kwargs.get("cam_up")) is not None:
                 v_camera.up = cam_up
+            if (cam_orthographic := kwargs.get("cam_orthographic")) is not None:
+                v_camera.orthographic = int(cam_orthographic)
+            if (cam_frustum_bottom := kwargs.get("cam_frustum_bottom")) is not None:
+                v_camera.frustum_bottom = cam_frustum_bottom
+            if (cam_frustum_top := kwargs.get("cam_frustum_top")) is not None:
+                v_camera.frustum_top = cam_frustum_top
 
     @override
     def render(self) -> dict[RenderMode, np.ndarray]:

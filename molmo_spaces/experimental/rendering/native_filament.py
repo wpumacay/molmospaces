@@ -154,6 +154,14 @@ class NativeFilamentRenderer(IRenderer):
         )
 
     @override
+    @property
+    def camera(self) -> mj.MjvGLCamera:
+        assert self._rf_data.glcamera is not None, (
+            "Must call renderer.update(...) before requeting an internal GL camera"
+        )
+        return self._rf_data.glcamera
+
+    @override
     def reset(self) -> None:
         self._modes.clear()
 
@@ -195,6 +203,12 @@ class NativeFilamentRenderer(IRenderer):
             self._rf_data.glcamera.forward = cam_forward
         if (cam_up := kwargs.get("cam_up")) is not None:
             self._rf_data.glcamera.up = cam_up
+        if (cam_orthographic := kwargs.get("cam_orthographic")) is not None:
+            self._rf_data.glcamera.orthographic = int(cam_orthographic)
+        if (cam_frustum_bottom := kwargs.get("cam_frustum_bottom")) is not None:
+            self._rf_data.glcamera.frustum_bottom = cam_frustum_bottom
+        if (cam_frustum_top := kwargs.get("cam_frustum_top")) is not None:
+            self._rf_data.glcamera.frustum_top = cam_frustum_top
 
     @override
     def render(self) -> dict[RenderMode, np.ndarray]:

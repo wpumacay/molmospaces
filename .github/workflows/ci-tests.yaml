@@ -70,15 +70,16 @@ jobs:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_renderer.py --push-wandb --filament
           MUJOCO_GL=osmesa pytest molmo_spaces/tests/test_renderer.py --push-wandb
+          pytest molmo_spaces/tests/test_renderer.py --push-wandb --filament
 
       - name: Run scenemaps test
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
         run: |
           source .venv/bin/activate
-          pytest molmo_spaces/tests/test_scenemaps.py --push-wandb
+          MUJOCO_GL=osmesa pytest molmo_spaces/tests/test_scenemaps.py --push-wandb
+          # pytest molmo_spaces/tests/test_scenemaps.py --push-wandb --filament
 
       - name: Run datagen test for franka-droid pick task
         env:

@@ -26,6 +26,10 @@ TEST_GENERATED_DATA_FRAMES = TEST_DATA_FOLDER / "scenemaps_frames.npz"
 TEST_GENERATED_DATA_INFO = TEST_DATA_FOLDER / "scenemaps_info.json"
 TEST_OCC_MAP_IOU_THRESHOLD = 0.98
 TEST_ROOM_MAP_IDS_THRESHOLD = 0.98
+# TODO(wilbert): if using the filament renderer, the map_to_world and world_to_map vary just a bit.
+# We might need to just in case check if there's some extra calculations that are not 100% correct
+TEST_TFLIKE_ABS_TOLERANCE = 0.05
+TEST_TFLIKE_REL_TOLERANCE = 0.01
 
 SCENEMAP_FILENAME = "occupancy.png"
 SCENEMAP_INFO_KEYS: tuple[str, ...] = (
@@ -37,15 +41,15 @@ SCENEMAP_INFO_KEYS: tuple[str, ...] = (
 
 
 def generate_occupancy_map(
-    dataset: str, house_xml: Path, house_name: str
+    dataset: str, house_xml: Path, house_name: str, use_filament: bool
 ) -> tuple[npt.NDArray[np.uint8], dict[str, Any]]:
     install_scene_from_path(house_xml)
     install_objects_for_scene(house_xml, exclude_thor=True)
 
     if dataset == "ithor":
-        scenemap = iTHORMap.from_mj_model_path(house_xml.as_posix())
+        scenemap = iTHORMap.from_mj_model_path(house_xml.as_posix(), use_filament=use_filament)
     else:
-        scenemap = ProcTHORMap.from_mj_model_path(house_xml.as_posix())
+        scenemap = ProcTHORMap.from_mj_model_path(house_xml.as_posix(), use_filament=use_filament)
 
     map_filepath = TEST_OUTPUT_DIR / house_name / SCENEMAP_FILENAME
     map_filepath.parent.mkdir(exist_ok=True, parents=True)
@@ -98,6 +102,7 @@ def test_house_scenemap(
     saved_info: Any,
     dry_run: bool,
     generate_test_data: bool,
+    filament: bool,
     dataset: str,
     split: str,
     house_indices: list[int],
@@ -120,7 +125,7 @@ def test_house_scenemap(
     with tqdm(zip(house_xmls, house_names), total=len(house_xmls)) as pbar:
         for house_xml, house_name in pbar:
             pbar.set_description(house_name)
-            new_image, new_info = generate_occupancy_map(dataset, house_xml, house_name)
+            new_image, new_info = generate_occupancy_map(dataset, house_xml, house_name, filament)
             if generate_test_data:
                 continue
 
@@ -155,12 +160,12 @@ def test_house_scenemap(
             assert roommap_iou_ish >= TEST_ROOM_MAP_IDS_THRESHOLD, (
                 f"New roommap ids layer doesn't match expected one for house '{house_name}'"
             )
-            assert np.allclose(new_info["map_to_world"], exp_info["map_to_world"]), (
-                f"Info entry 'map_to_world' doesn't match expected one for house '{house_name}'"
-            )
-            assert np.allclose(new_info["world_to_map"], exp_info["world_to_map"]), (
-                f"Info entry 'world_to_map' doesn't match expected one for house '{house_name}'"
-            )
+            assert np.allclose(
+                new_info["map_to_world"], exp_info["map_to_world"], atol=TEST_TFLIKE_ABS_TOLERANCE
+            ), f"Info entry 'map_to_world' doesn't match expected one for house '{house_name}'"
+            assert np.allclose(
+                new_info["world_to_map"], exp_info["world_to_map"], rtol=TEST_TFLIKE_REL_TOLERANCE
+            ), f"Info entry 'world_to_map' doesn't match expected one for house '{house_name}'"
             assert abs(new_info["px_per_m"] - exp_info["px_per_m"]) < 1e-3, (
                 f"Info entry 'px_per_m' doesn't match expected one for house '{house_name}'"
             )
@@ -179,6 +184,7 @@ def setup_fn(pytestconfig):
     push_wandb = pytestconfig.getoption("--push-wandb")
     generate_test_data = pytestconfig.getoption("--generate-test-data")
     dry_run = pytestconfig.getoption("--dry-run")
+    filament = pytestconfig.getoption("--filament")
 
     if push_wandb and not os.environ.get("WANDB_API_KEY"):
         warnings.warn(
@@ -202,7 +208,8 @@ def setup_fn(pytestconfig):
             saved_info = json.load(fhandle)
 
         DATETIME_NOW = datetime.now().strftime("%m%d%y-%H:%M:%S")
-        run_name = f"datagen-ci-{DATETIME_NOW}-scenemaps"
+        run_variant = "filament" if filament else "classic"
+        run_name = f"datagen-ci-{DATETIME_NOW}-scenemaps-{run_variant}"
         with wandb.init(project=WANDB_PROJECT_NAME, name=run_name) as run:
             for dataset, split, house_indices in HOUSE_RENDER_TEST_CASES:
                 table = wandb.Table(

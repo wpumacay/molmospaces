@@ -45,6 +45,10 @@ class IRenderer(abc.ABC):
     @abc.abstractmethod
     def scene(self) -> mj.MjvScene: ...
 
+    @property
+    @abc.abstractmethod
+    def camera(self) -> mj.MjvGLCamera: ...
+
     @abc.abstractmethod
     def reset(self) -> None: ...
 
