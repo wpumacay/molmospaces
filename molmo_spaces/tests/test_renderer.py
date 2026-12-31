@@ -146,6 +146,7 @@ def test_house_render(
     saved_data: Any,
     dry_run: bool,
     generate_test_data: bool,
+    filament: bool,
     dataset: str,
     split: str,
     house_indices: list[int],
@@ -171,23 +172,20 @@ def test_house_render(
 
     with tqdm(zip(house_indices, house_xmls, house_names), total=len(house_xmls)) as pbar:
         for house_idx, house_xml, house_name in pbar:
-            for use_filament in (False, True):
-                pbar.set_description(house_name)
-                new_house_image = take_render_for_house(house_xml, house_name, use_filament)
-                if generate_test_data:
-                    continue
+            pbar.set_description(house_name)
+            new_house_image = take_render_for_house(house_xml, house_name, filament)
+            if generate_test_data:
+                continue
 
-                if use_filament:
-                    exp_house_image = expected_images_filament[indices_reverse_map[house_idx]]
-                else:
-                    exp_house_image = expected_images_classic[indices_reverse_map[house_idx]]
-                new_house_image_f64 = new_house_image.astype(np.float64) / 255.0
-                exp_house_image_f64 = exp_house_image.astype(np.float64) / 255.0
-                error = np.mean((new_house_image_f64 - exp_house_image_f64) ** 2).item()
+            if filament:
+                exp_house_image = expected_images_filament[indices_reverse_map[house_idx]]
+            else:
+                exp_house_image = expected_images_classic[indices_reverse_map[house_idx]]
+            new_house_image_f64 = new_house_image.astype(np.float64) / 255.0
+            exp_house_image_f64 = exp_house_image.astype(np.float64) / 255.0
+            error = np.mean((new_house_image_f64 - exp_house_image_f64) ** 2).item()
 
-                assert error <= TEST_RENDER_MSE_THRESHOLD, (
-                    "MSError of images is higher than threshold"
-                )
+            assert error <= TEST_RENDER_MSE_THRESHOLD, "MSError of images is higher than threshold"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -196,6 +194,7 @@ def setup_fn(pytestconfig):
     push_wandb = pytestconfig.getoption("--push-wandb")
     generate_test_data = pytestconfig.getoption("--generate-test-data")
     dry_run = pytestconfig.getoption("--dry-run")
+    filament = pytestconfig.getoption("--filament")
 
     if push_wandb and not os.environ.get("WANDB_API_KEY"):
         warnings.warn(
@@ -227,36 +226,31 @@ def setup_fn(pytestconfig):
                     columns=["house-name", "renderer", "new-view", "expected-view", "match"]
                 )
                 for i in house_indices:
-                    for use_filament in (False, True):
-                        house_name = (
-                            f"ithor-{i}" if dataset == "ithor" else f"{dataset}-{split}-{i}"
-                        )
-                        rgb_filename = (
-                            RGB_FILAMENT_FILENAME if use_filament else RGB_CLASSIC_FILENAME
-                        )
-                        house_rgb_path = TEST_OUTPUT_DIR / house_name / rgb_filename
-                        with Image.open(house_rgb_path) as pil_img:
-                            house_rgb = np.array(pil_img)
+                    house_name = f"ithor-{i}" if dataset == "ithor" else f"{dataset}-{split}-{i}"
+                    rgb_filename = RGB_FILAMENT_FILENAME if filament else RGB_CLASSIC_FILENAME
+                    house_rgb_path = TEST_OUTPUT_DIR / house_name / rgb_filename
+                    with Image.open(house_rgb_path) as pil_img:
+                        house_rgb = np.array(pil_img)
 
-                        if use_filament:
-                            house_rgb_expected = expected_images_filament[indices_reverse_map[i]]
-                        else:
-                            house_rgb_expected = expected_images_classic[indices_reverse_map[i]]
+                    if filament:
+                        house_rgb_expected = expected_images_filament[indices_reverse_map[i]]
+                    else:
+                        house_rgb_expected = expected_images_classic[indices_reverse_map[i]]
 
-                        house_rgb_f64 = house_rgb.astype(np.float64) / 255.0
-                        house_rgb_expected_f64 = house_rgb_expected.astype(np.float64) / 255.0
+                    house_rgb_f64 = house_rgb.astype(np.float64) / 255.0
+                    house_rgb_expected_f64 = house_rgb_expected.astype(np.float64) / 255.0
 
-                        error = np.mean((house_rgb_f64 - house_rgb_expected_f64) ** 2).item()
+                    error = np.mean((house_rgb_f64 - house_rgb_expected_f64) ** 2).item()
 
-                        images_match = error <= TEST_RENDER_MSE_THRESHOLD
+                    images_match = error <= TEST_RENDER_MSE_THRESHOLD
 
-                        table.add_data(
-                            house_name,
-                            "filament" if use_filament else "classic",
-                            wandb.Image(house_rgb),
-                            wandb.Image(house_rgb_expected),
-                            images_match,
-                        )
+                    table.add_data(
+                        house_name,
+                        "filament" if filament else "classic",
+                        wandb.Image(house_rgb),
+                        wandb.Image(house_rgb_expected),
+                        images_match,
+                    )
                 log_key = "ithor" if dataset == "ithor" else f"{dataset}-{split}"
                 run.log({log_key: table})
 
