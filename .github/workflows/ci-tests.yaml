@@ -33,11 +33,18 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg
+          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg mesa-vulkan-drivers libvulkan1 vulkan-tools
+          vulkaninfo --summary
 
-      - name: Set MuJoCo rendering backend
+      - name: Checking graphics setup
         if: runner.os == 'Linux'
-        run: echo "MUJOCO_GL=osmesa" >> $GITHUB_ENV
+        run: |
+          vulkaninfo --summary
+          glxinfo | grep "OpenGL renderer"
+
+      # - name: Set MuJoCo rendering backend
+      #   if: runner.os == 'Linux'
+      #   run: echo "MUJOCO_GL=osmesa" >> $GITHUB_ENV
 
       - name: Install UV package manager
         uses: astral-sh/setup-uv@v10.4.0
