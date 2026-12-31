@@ -33,14 +33,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg mesa-vulkan-drivers libvulkan1 vulkan-tools mesa-utils
-          vulkaninfo --summary
+          sudo apt-get install -y libgl1-mesa-dev libglew-dev libosmesa6-dev ffmpeg mesa-vulkan-drivers libvulkan1 vulkan-tools mesa-utils xfvb
 
       - name: Checking graphics setup
         if: runner.os == 'Linux'
         run: |
           vulkaninfo --summary
-          glxinfo | grep "OpenGL renderer"
+          xfvb-run glxinfo | grep "OpenGL renderer"
 
       # - name: Set MuJoCo rendering backend
       #   if: runner.os == 'Linux'
